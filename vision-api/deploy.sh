@@ -91,26 +91,36 @@ cmd_models() {
   uv run --project "$ROOT/inference" python "$ROOT/inference/gen_test_onnx.py" --output-dir "$MODELS_DIR"
 }
 
+cmd_export_models() {
+  uv run --no-project --python 3.12 \
+    --extra-index-url https://download.pytorch.org/whl/cpu \
+    --index-strategy unsafe-best-match \
+    --with torch --with transformers --with onnx --with sentencepiece --with protobuf --with pillow \
+    python "$ROOT/inference/export_models.py" --output-dir "$MODELS_DIR"
+}
+
 cmd_help() {
   cat <<EOF
 Usage: ./deploy.sh [command]
 
 Commands:
-  local    Run sidecar + Go gateway locally (default; auto-generates test ONNX if models/ empty)
-  docker   Build and start both containers with Docker Compose
-  down     Stop Docker Compose containers
-  test     Run Go (vet + race tests) and Python (ruff + pytest) checks
-  models   Generate deterministic offline ONNX test bundle into models/
-  help     Show this message
+  local          Run sidecar + Go gateway locally (default; uses models/ or generates test ONNX)
+  docker         Build and start both containers with Docker Compose
+  down           Stop Docker Compose containers
+  test           Run Go (vet + race tests) and Python (ruff + pytest) checks
+  export-models  Download & export real pretrained CLIP + multilingual-MiniLM ONNX models
+  models         Generate deterministic offline ONNX test bundle into models/
+  help           Show this message
 EOF
 }
 
 case "${1:-local}" in
-  local)  cmd_local ;;
-  docker) cmd_docker ;;
-  down)   cmd_down ;;
-  test)   cmd_test ;;
-  models) cmd_models ;;
+  local)         cmd_local ;;
+  docker)        cmd_docker ;;
+  down)          cmd_down ;;
+  test)          cmd_test ;;
+  export-models) cmd_export_models ;;
+  models)        cmd_models ;;
   help|-h|--help) cmd_help ;;
   *)
     echo "Unknown command: $1" >&2

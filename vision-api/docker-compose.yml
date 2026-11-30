@@ -27,7 +27,7 @@ services:
       SIDECAR_WS_URL: ws://inference:8090/ws/infer
       MAX_IMAGE_BYTES: "2097152"
       MAX_CONCURRENT: "8"
-      INFERENCE_TIMEOUT_MS: "900"
+      INFERENCE_TIMEOUT_MS: "1500"
       DEDUP_HAMMING_MAX: "4"
       DEDUP_MAX_AGE_MS: "5000"
       SESSION_TTL_SEC: "120"

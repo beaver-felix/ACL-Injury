@@ -128,8 +128,8 @@ class OcrRunner:
             from rapidocr_onnxruntime import RapidOCR
 
             kw: dict[str, Any] = {
-                "det_limit_side_len": 960,
-                "use_cls": True,
+                "det_limit_side_len": 736,
+                "use_cls": False,
                 "text_score": 0.50,
                 "det_use_cuda": use_cuda,
                 "cls_use_cuda": use_cuda,
@@ -201,7 +201,16 @@ class OcrRunner:
         return normalize_ocr_blocks([(poly, txt, 0.95)], w, h)
 
     def warmup(self) -> None:
-        dummy = np.full((64, 64, 3), 128, dtype=np.uint8)
+        if self.backend == "rapidocr":
+            from PIL import ImageDraw
+
+            im = Image.new("RGB", (640, 360), (255, 255, 255))
+            draw = ImageDraw.Draw(im)
+            draw.text((40, 80), "Warmup sample browser text 12345", fill=(0, 0, 0))
+            draw.text((40, 160), "Second line for recognizer warmup", fill=(0, 0, 0))
+            dummy = np.asarray(im, dtype=np.uint8)
+        else:
+            dummy = np.full((64, 64, 3), 128, dtype=np.uint8)
         for _ in range(2):
             self.extract(dummy)
 
@@ -221,7 +230,7 @@ class InferenceRuntime:
                 raise RuntimeError("CUDAExecutionProvider unavailable")
             self.device = "cuda"
             providers: list[Any] = [
-                ("CUDAExecutionProvider", {"gpu_mem_limit": 1_500_000_000}),
+                ("CUDAExecutionProvider", {"gpu_mem_limit": 2_500_000_000}),
                 "CPUExecutionProvider",
             ]
         elif dev in ("cpu", "auto"):

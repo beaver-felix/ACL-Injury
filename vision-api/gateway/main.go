@@ -22,7 +22,7 @@ import (
 const (
 	defaultMaxImageBytes    = 2097152
 	defaultMaxConcurrent    = 8
-	defaultInferenceTimeout = 900 * time.Millisecond
+	defaultInferenceTimeout = 1500 * time.Millisecond
 	defaultDedupHammingMax  = 4
 	defaultDedupMaxAgeMs    = int64(5000)
 	defaultSessionTTL       = 120 * time.Second
@@ -398,7 +398,7 @@ func main() {
 		Handler: newRouter(Config{
 			MaxImageBytes:    envInt("MAX_IMAGE_BYTES", defaultMaxImageBytes),
 			MaxConcurrent:    envInt("MAX_CONCURRENT", defaultMaxConcurrent),
-			InferenceTimeout: time.Duration(envInt("INFERENCE_TIMEOUT_MS", 900)) * time.Millisecond,
+			InferenceTimeout: time.Duration(envInt("INFERENCE_TIMEOUT_MS", 1500)) * time.Millisecond,
 			DedupHammingMax:  envInt("DEDUP_HAMMING_MAX", defaultDedupHammingMax),
 			DedupMaxAgeMs:    int64(envInt("DEDUP_MAX_AGE_MS", 5000)),
 		}, store, sidecar),

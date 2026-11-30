@@ -25,13 +25,14 @@ Browser Extension ──HTTP──▶ Go Gateway (:8080) ──WebSocket──�
 Everything is automated through [`deploy.sh`](deploy.sh):
 
 ```bash
-./deploy.sh          # Run locally (auto-generates offline test ONNX models if models/ is empty)
-./deploy.sh docker   # Build and run with Docker Compose
-./deploy.sh down     # Stop Docker Compose containers
-./deploy.sh test     # Run all Go and Python checks
+./deploy.sh export-models  # One-time: export pretrained CLIP + multilingual-MiniLM ONNX models
+./deploy.sh                # Run locally (sidecar + Go gateway)
+./deploy.sh docker         # Build and run with Docker Compose
+./deploy.sh down           # Stop Docker Compose containers
+./deploy.sh test           # Run all Go and Python checks
 ```
 
-To use real weights instead of the generated test bundle, place `vision_scam.onnx`, `text_scam.onnx`, and `tokenizer.json` in `models/` and run `OCR_BACKEND=rapidocr ./deploy.sh`.
+If `models/` is empty, `./deploy.sh` automatically generates lightweight offline test ONNX stubs so you can test the pipeline without downloading weights. Run `./deploy.sh export-models` once to populate `models/` with real pretrained CLIP + multilingual EN/VI ONNX models.
 
 **Try a request once running:**
 
@@ -60,6 +61,7 @@ vision-api/
 ├── inference/              # Thin Python (uv) ONNX & OCR sidecar
 │   ├── app.py              # FastAPI WebSocket server (/ws/infer, /healthz)
 │   ├── models.py           # RapidOCR / fixture OCR + Vision & Text ONNX models
+│   ├── export_models.py    # Exports pretrained CLIP + multilingual-MiniLM to ONNX
 │   ├── gen_test_onnx.py    # Deterministic ONNX test bundle generator
 │   ├── test_infer.py       # Sidecar pytest suite
 │   └── pyproject.toml      # Python dependencies (managed with uv)
@@ -106,7 +108,7 @@ Supported `surface_type` values: `chat`, `email`, `ad`, `short_video`, `webpage`
 | `SIDECAR_WS_URL` | `ws://127.0.0.1:8090/ws/infer` | Gateway → sidecar WS URL |
 | `MAX_IMAGE_BYTES` | `2097152` | Max upload size (2 MiB) |
 | `MAX_CONCURRENT` | `8` | Max concurrent analyses |
-| `INFERENCE_TIMEOUT_MS` | `900` | Per-frame inference timeout |
+| `INFERENCE_TIMEOUT_MS` | `1500` | Per-frame inference timeout |
 | `DEDUP_HAMMING_MAX` / `DEDUP_MAX_AGE_MS` | `4` / `5000` | Stage 0 dedup window |
 | `SESSION_TTL_SEC` | `120` | In-memory session TTL |
 | `MODELS_DIR` | `models` | ONNX models directory |
@@ -114,11 +116,3 @@ Supported `surface_type` values: `chat`, `email`, `ad`, `short_video`, `webpage`
 | `OCR_BACKEND` | `rapidocr` (`fixture` when auto-generating test models) | OCR engine |
 
 ---
-
-## Cleanup History
-
-Earlier planning docs and nested folders were removed and consolidated into this README and flat layout:
-
-- **Removed docs & scripts:** `description.md`, `AGENTS.md`, `specs/01-ARCHITECTURE-AND-CONTRACT.md`, `specs/02-ML-TEMPORAL-POLICY.md`, `specs/03-PARALLEL-TASKS.md`, `scripts/check_invariants.py`.
-- **Flattened Go packages (now `gateway/`):** `gateway/cmd/antiscam/main.go`, `gateway/internal/contract/types.go`, `gateway/internal/img/preprocess{,_test}.go`, `gateway/internal/session/store{,_test}.go`, `gateway/internal/policy/{explanations,engine,engine_test}.go`, `gateway/internal/client/sidecar.go`, `gateway/internal/server/handler{,_test}.go`.
-- **Flattened Python modules (now `inference/`):** `inference/ocr.py` (merged into `inference/models.py`), `inference/scripts/gen_test_onnx.py`, `inference/tests/test_infer.py`.

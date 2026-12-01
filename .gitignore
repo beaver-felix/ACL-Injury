@@ -46,3 +46,13 @@ coverage/
 *.swo
 .DS_Store
 Thumbs.db
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+models/
+data/
+*.duckdb*
+antiscam
+*.out

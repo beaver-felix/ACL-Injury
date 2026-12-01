@@ -1,0 +1,49 @@
+services:
+  inference:
+    build: { context: ., target: inference }
+    environment:
+      PORT: "8090"
+      MODELS_DIR: /app/models
+      DEVICE: "${DEVICE:-auto}"
+      OCR_BACKEND: "${OCR_BACKEND:-rapidocr}"
+    volumes:
+      - ./vision-api/models:/app/models:ro
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    container_name: antiscam-gateway
+    build: { context: ., target: gateway }
+    ports: ["8080:8080"]
+    environment:
+      PORT: "8080"
+      SIDECAR_WS_URL: ws://inference:8090/ws/infer
+      GATEWAY_SECRET: "${GATEWAY_SECRET:-}"
+    depends_on:
+      inference: { condition: service_healthy }
+
+  backend:
+    build: { context: ., target: backend }
+    ports: ["8081:8081"]
+    environment:
+      PORT: "8081"
+      USERS_DB_PATH: /data/users.duckdb
+      GATEWAYS_DB_PATH: /data/gateways.duckdb
+      GATEWAY_SECRET: "${GATEWAY_SECRET:-}"
+      SUPERUSER_USERNAME: "${SUPERUSER_USERNAME:-admin}"
+      SUPERUSER_PASSWORD: "${SUPERUSER_PASSWORD:-admin123}"
+      LOCAL_GATEWAY_URL: "${LOCAL_GATEWAY_URL:-http://host.docker.internal:8080}"
+      LOCAL_GATEWAY_RESTART_MODE: "${LOCAL_GATEWAY_RESTART_MODE:-docker}"
+      LOCAL_GATEWAY_RESTART_TARGET: "${LOCAL_GATEWAY_RESTART_TARGET:-antiscam-gateway}"
+      HEALTH_INTERVAL_SEC: "${HEALTH_INTERVAL_SEC:-10}"
+      SUPERUSER_WEBHOOK_URL: "${SUPERUSER_WEBHOOK_URL:-}"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - users_db:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  users_db:

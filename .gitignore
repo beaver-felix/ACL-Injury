@@ -1,12 +1,10 @@
-# Dependencies & virtualenvs
 .venv/
-inference/.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
-
-# Model weights & build outputs
 models/
+data/
+*.duckdb*
 antiscam
 *.out

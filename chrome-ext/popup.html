@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AntiScam Protection</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 24px 16px; display: flex; justify-content: center; align-items: flex-start; font: 13px system-ui,-apple-system,sans-serif; background: #fff5f7; color: #4a1d32; }
+    .shell { width: 100%; max-width: 340px; padding: 18px; background: #fffafc; border: 1px solid #fbcfe8; border-radius: 14px; box-shadow: 0 8px 24px rgba(157,23,77,.08); }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 18px; color: #9d174d; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .dot.on { background: #10b981; box-shadow: 0 0 0 3px #d1fae5; }
+    .dot.off { background: #f9a8d4; }
+    label { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; color: #834962; font-size: 12px; font-weight: 500; }
+    input[type="text"], input[type="password"], select { padding: 9px 10px; border-radius: 8px; border: 1px solid #fbcfe8; background: #fff; color: #4a1d32; font-size: 14px; outline: none; }
+    input:focus, select:focus { border-color: #ec4899; box-shadow: 0 0 0 3px rgba(236,72,153,.16); }
+    .toggle { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; color: #4a1d32; }
+    .toggle input { accent-color: #ec4899; }
+    .row { display: flex; gap: 8px; }
+    button { flex: 1; padding: 9px; border-radius: 8px; border: 1px solid #f9a8d4; background: #fce7f3; color: #9d174d; cursor: pointer; font-weight: 600; transition: background .15s; }
+    button:hover { background: #fbcfe8; }
+    button.primary { background: #ec4899; border-color: #ec4899; color: #fff; }
+    button.primary:hover { background: #db2777; border-color: #db2777; }
+    button.danger { background: #ffe4e6; border-color: #fda4af; color: #be123c; }
+    button.danger:hover { background: #fecdd3; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .card { background: #fff; border: 1px solid #fbcfe8; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 5px; word-break: break-all; }
+    .hidden { display: none; }
+    .msg { min-height: 16px; margin: 10px 0 0; font-size: 12px; color: #be123c; }
+    .msg.ok { color: #059669; }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header><h1>AntiScam</h1><span id="statusDot" class="dot off"></span></header>
+    <form id="authSection">
+      <label>Username<input id="username" type="text" placeholder="username" autocomplete="username" autofocus required /></label>
+      <label>Password<input id="password" type="password" placeholder="password" autocomplete="current-password" required /></label>
+      <div class="row">
+        <button id="loginBtn" type="submit" class="primary">Log In</button>
+        <button id="registerBtn" type="button">Register</button>
+      </div>
+    </form>
+    <section id="dashSection" class="hidden">
+      <div class="card">
+        <div><strong>User:</strong> <span id="userLabel"></span></div>
+        <div><strong>Gateway:</strong> <span id="gwLabel"></span></div>
+        <div><strong>Last Scan:</strong> <span id="scanLabel">Waiting for activity...</span></div>
+      </div>
+      <label class="toggle"><input id="enabledToggle" type="checkbox" checked /><span>Real-time protection (focused tab)</span></label>
+      <label>Warning Language<select id="localeSelect"><option value="en">English (en)</option><option value="vi">Tiếng Việt (vi)</option></select></label>
+      <div class="row">
+        <button id="refreshGwBtn" type="button">Refresh Gateway</button>
+        <button id="logoutBtn" type="button" class="danger">Log Out</button>
+      </div>
+    </section>
+    <p id="msg" class="msg"></p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""Thin FastAPI WebSocket ONNX/RapidOCR inference sidecar (orjson, RAM-only)."""
+"""Thin FastAPI WebSocket ONNX Runtime + RapidOCR inference sidecar (orjson, RAM-only)."""
 
 from __future__ import annotations
 
@@ -7,24 +7,541 @@ import io
 import logging
 import os
 import time
-from collections.abc import AsyncIterator
+import unicodedata
+from collections.abc import AsyncIterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import onnxruntime as ort
 import orjson
 from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageDraw, UnidentifiedImageError
 from starlette.websockets import WebSocketState
+from tokenizers import Tokenizer
 
-from models import FIXTURE_TEXT_KEY, InferenceRuntime
-
+ort.set_default_logger_severity(3)
 logger = logging.getLogger(__name__)
 
+CLASSES = ("benign", "social_engineering", "scam_email", "scam_ad", "scam_video")
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
+FIXTURE_TEXT_KEY = "antiscam_text"
+CUDA_OPTS = {"cudnn_conv_algo_search": "HEURISTIC", "gpu_mem_limit": 2_500_000_000}
 
-def parse_frame(data: bytes) -> tuple[str, str, str, bytes]:
+
+@dataclass(slots=True)
+class OcrBlock:
+    text: str
+    bbox: tuple[float, float, float, float]
+    confidence: float
+    scam_score: float = 0.0
+    category: str = "benign"
+    region_id: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "text": self.text,
+            "bbox": [round(float(v), 6) for v in self.bbox],
+            "confidence": round(float(self.confidence), 6),
+            "scam_score": round(float(self.scam_score), 6),
+            "category": self.category,
+        }
+        if self.region_id:
+            out["region_id"] = self.region_id
+        return out
+
+
+@dataclass(slots=True)
+class VisualRegion:
+    bbox: tuple[float, float, float, float]
+    kind: str = "ad_slot"
+    hint: str = ""
+    region_id: str = ""
+
+
+def softmax(logits: np.ndarray) -> np.ndarray:
+    arr = np.asarray(logits, dtype=np.float32)
+    if arr.ndim == 1:
+        arr = arr[np.newaxis, :]
+    exps = np.exp(arr - np.max(arr, axis=-1, keepdims=True))
+    return (exps / np.maximum(np.sum(exps, axis=-1, keepdims=True), 1e-12)).astype(np.float32)
+
+
+def normalize_ocr_blocks(
+    raw: Sequence[tuple[Sequence[Sequence[float]], str, float]], w: int, h: int
+) -> tuple[list[OcrBlock], str]:
+    if w <= 0 or h <= 0 or not raw:
+        return [], ""
+    blocks: list[OcrBlock] = []
+    for poly, raw_txt, raw_conf in raw:
+        txt = unicodedata.normalize("NFC", str(raw_txt)).strip()
+        conf = float(raw_conf)
+        if not txt or conf < 0.50 or not poly:
+            continue
+        xs, ys = [float(p[0]) for p in poly], [float(p[1]) for p in poly]
+        x1, y1 = max(0.0, min(1.0, min(xs) / w)), max(0.0, min(1.0, min(ys) / h))
+        x2, y2 = max(0.0, min(1.0, max(xs) / w)), max(0.0, min(1.0, max(ys) / h))
+        if x2 > x1 and y2 > y1:
+            blocks.append(OcrBlock(txt, (x1, y1, x2, y2), max(0.0, min(1.0, conf))))
+
+    blocks.sort(key=lambda b: (int(b.bbox[1] / 0.025), b.bbox[0], b.bbox[1]))
+    capped: list[OcrBlock] = []
+    total = 0
+    for b in blocks[:64]:
+        sep = 1 if capped else 0
+        rem = 4000 - total - sep
+        if rem <= 0:
+            break
+        if len(b.text) > rem:
+            if t := b.text[:rem].strip():
+                capped.append(OcrBlock(t, b.bbox, b.confidence))
+            break
+        capped.append(b)
+        total += sep + len(b.text)
+    return capped, " ".join(b.text for b in capped)[:4000]
+
+
+def downscale_rgb(rgb: np.ndarray, max_side: int = 960) -> np.ndarray:
+    h, w = rgb.shape[:2]
+    longest = max(w, h)
+    if longest <= max_side:
+        return rgb
+    s = max_side / float(longest)
+    im = Image.fromarray(rgb).resize(
+        (max(1, round(w * s)), max(1, round(h * s))), Image.Resampling.BILINEAR
+    )
+    return np.asarray(im, dtype=np.uint8)
+
+
+def _to_tensor(canvas: Image.Image) -> np.ndarray:
+    chw = np.transpose(np.asarray(canvas, dtype=np.float32) / 255.0, (2, 0, 1))
+    return np.ascontiguousarray(
+        ((chw - IMAGENET_MEAN) / IMAGENET_STD)[np.newaxis], dtype=np.float32
+    )
+
+
+def preprocess_vision(rgb: np.ndarray) -> np.ndarray:
+    h, w = rgb.shape[:2]
+    s = min(224.0 / w, 224.0 / h)
+    nw, nh = max(1, min(224, round(w * s))), max(1, min(224, round(h * s)))
+    canvas = Image.new("RGB", (224, 224), (114, 114, 114))
+    canvas.paste(
+        Image.fromarray(rgb).resize((nw, nh), Image.Resampling.BILINEAR),
+        ((224 - nw) // 2, (224 - nh) // 2),
+    )
+    return _to_tensor(canvas)
+
+
+def preprocess_vision_region(rgb: np.ndarray) -> np.ndarray:
+    h, w = rgb.shape[:2]
+    if h <= 0 or w <= 0:
+        return preprocess_vision(rgb)
+    aspect, im = w / float(h), Image.fromarray(rgb)
+    if aspect >= 2.5 or aspect <= 0.40:
+        canvas = Image.new("RGB", (224, 224))
+        if aspect >= 2.5:
+            mid = max(1, int(w * 0.54))
+            canvas.paste(
+                im.crop((0, 0, mid, h)).resize((224, 112), Image.Resampling.BILINEAR), (0, 0)
+            )
+            canvas.paste(
+                im.crop((max(0, w - mid), 0, w, h)).resize((224, 112), Image.Resampling.BILINEAR),
+                (0, 112),
+            )
+        else:
+            mid = max(1, int(h * 0.54))
+            canvas.paste(
+                im.crop((0, 0, w, mid)).resize((112, 224), Image.Resampling.BILINEAR), (0, 0)
+            )
+            canvas.paste(
+                im.crop((0, max(0, h - mid), w, h)).resize((112, 224), Image.Resampling.BILINEAR),
+                (112, 0),
+            )
+        return _to_tensor(canvas)
+    return preprocess_vision(rgb)
+
+
+def _decode_fixture_text(val: str) -> str:
+    try:
+        return val.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        logger.debug("Keeping native Unicode fixture text.")
+        return val
+
+
+class OcrRunner:
+    MAX_REC_BOXES = 16
+
+    def __init__(self, backend: str, *, use_cuda: bool = False) -> None:
+        self.backend = backend.strip().lower()
+        self._rapid: Any = None
+        if self.backend == "rapidocr":
+            from rapidocr_onnxruntime import RapidOCR
+
+            kw: dict[str, Any] = {
+                "det_limit_side_len": 640,
+                "rec_batch_num": self.MAX_REC_BOXES,
+                "use_cls": False,
+                "text_score": 0.50,
+                "det_use_cuda": use_cuda,
+                "cls_use_cuda": use_cuda,
+                "rec_use_cuda": use_cuda,
+            }
+            if not use_cuda:
+                kw["intra_op_num_threads"] = 4
+                self._rapid = RapidOCR(**kw)
+            else:
+                orig_init = ort.InferenceSession.__init__
+
+                def _patch(
+                    sess: Any,
+                    path: Any,
+                    sess_options: Any = None,
+                    providers: Any = None,
+                    provider_options: Any = None,
+                    **extra: Any,
+                ) -> Any:
+                    if providers:
+                        providers = [
+                            ("CUDAExecutionProvider", CUDA_OPTS)
+                            if p == "CUDAExecutionProvider"
+                            else (
+                                "CUDAExecutionProvider",
+                                {**p[1], "cudnn_conv_algo_search": "HEURISTIC"},
+                            )
+                            if isinstance(p, tuple) and p[0] == "CUDAExecutionProvider"
+                            else p
+                            for p in providers
+                        ]
+                        provider_options = None
+                    return orig_init(
+                        sess,
+                        path,
+                        sess_options=sess_options,
+                        providers=providers,
+                        provider_options=provider_options,
+                        **extra,
+                    )
+
+                ort.InferenceSession.__init__ = _patch  # type: ignore[method-assign]
+                try:
+                    self._rapid = RapidOCR(**kw)
+                finally:
+                    ort.InferenceSession.__init__ = orig_init  # type: ignore[method-assign]
+        elif self.backend != "fixture":
+            raise ValueError(f"Unsupported OCR_BACKEND: {backend!r}")
+
+    def _run_rapid(self, bgr: np.ndarray, max_boxes: int) -> list[tuple[Any, str, float]]:
+        h, w = bgr.shape[:2]
+        dt_boxes, _ = self._rapid.text_det(bgr)
+        if dt_boxes is None or len(dt_boxes) == 0:
+            return []
+        cands: list[tuple[int, Any, np.ndarray]] = []
+        for box in dt_boxes:
+            x1, y1 = max(0, int(np.min(box[:, 0]))), max(0, int(np.min(box[:, 1])))
+            x2, y2 = min(w, int(np.max(box[:, 0]))), min(h, int(np.max(box[:, 1])))
+            if x2 - x1 >= 8 and y2 - y1 >= 8:
+                cands.append(((x2 - x1) * (y2 - y1), box, bgr[y1:y2, x1:x2]))
+        if not cands:
+            return []
+        cands.sort(key=lambda item: item[0], reverse=True)
+        kept = cands[:max_boxes]
+        rec_res, _ = self._rapid.text_rec([item[2] for item in kept])
+        if not rec_res:
+            return []
+        return [
+            (item[1].tolist(), str(rec[0]), float(rec[1]))
+            for item, rec in zip(kept, rec_res, strict=True)
+            if len(rec) >= 2
+        ]
+
+    def extract(
+        self, rgb: np.ndarray, fixture_text: str | None = None
+    ) -> tuple[list[OcrBlock], str]:
+        scaled = downscale_rgb(rgb)
+        h, w = scaled.shape[:2]
+        if self.backend == "rapidocr":
+            parsed = self._run_rapid(np.ascontiguousarray(scaled[:, :, ::-1]), self.MAX_REC_BOXES)
+            return normalize_ocr_blocks(parsed, w, h)
+
+        if fixture_text is not None:
+            lines = [
+                ln.strip() for ln in _decode_fixture_text(fixture_text).splitlines() if ln.strip()
+            ]
+            if not lines:
+                return [], ""
+            step = min(0.10, 0.80 / len(lines))
+            bh = max(0.03, step * 0.75)
+            raw = [
+                (
+                    [[0.1 * w, y1 * h], [0.9 * w, y1 * h], [0.9 * w, y2 * h], [0.1 * w, y2 * h]],
+                    ln,
+                    0.95,
+                )
+                for idx, ln in enumerate(lines)
+                for y1, y2 in [(min(0.92, 0.08 + idx * step), min(0.98, 0.08 + idx * step + bh))]
+            ]
+            return normalize_ocr_blocks(raw, w, h)
+
+        r, g, b = (float(np.mean(scaled[:, :, i])) for i in range(3))
+        if r < 15 and g < 15 and b < 15:
+            return [], ""
+        txt = (
+            "winner prize giveaway free iphone"
+            if r > 180 and g < 80 and b < 80
+            else "crypto bitcoin giveaway qr livestream"
+            if b > 180 and r < 80 and g < 80
+            else "Chuyển khoản khẩn cấp mã OTP"
+            if g > 180 and r < 80 and b < 80
+            else "verify password account suspended invoice"
+            if r > 180 and g > 180 and b < 80
+            else "hello meeting notes team schedule"
+        )
+        poly = [
+            [0.15 * w, 0.25 * h],
+            [0.85 * w, 0.25 * h],
+            [0.85 * w, 0.45 * h],
+            [0.15 * w, 0.45 * h],
+        ]
+        return normalize_ocr_blocks([(poly, txt, 0.95)], w, h)
+
+    def extract_crop_text(self, rgb: np.ndarray, max_boxes: int = 8) -> str:
+        scaled = downscale_rgb(rgb, max_side=720)
+        h, w = scaled.shape[:2]
+        if w < 24 or h < 16:
+            return ""
+        if self.backend == "rapidocr":
+            py, px = (24 if h < 96 else 8), (24 if w < 96 else 8)
+            padded = np.pad(scaled, ((py, py), (px, px), (0, 0)), mode="edge")
+            parsed = self._run_rapid(np.ascontiguousarray(padded[:, :, ::-1]), max_boxes)
+            parts = [
+                unicodedata.normalize("NFC", txt).strip()
+                for _, txt, conf in parsed
+                if conf >= 0.45 and txt.strip()
+            ]
+            return " ".join(parts)[:400]
+        return self.extract(scaled)[1][:400]
+
+    def warmup(self) -> None:
+        if self.backend == "rapidocr":
+            im = Image.new("RGB", (640, 360), (255, 255, 255))
+            draw = ImageDraw.Draw(im)
+            draw.text((40, 80), "Warmup sample browser text 12345", fill=(0, 0, 0))
+            draw.text((40, 160), "Second line for recognizer warmup", fill=(0, 0, 0))
+            dummy = np.asarray(im, dtype=np.uint8)
+        else:
+            dummy = np.full((64, 64, 3), 128, dtype=np.uint8)
+        for _ in range(2):
+            self.extract(dummy)
+
+
+class InferenceRuntime:
+    def __init__(
+        self, models_dir: str | Path, device: str = "auto", ocr_backend: str = "rapidocr"
+    ) -> None:
+        root, dev, avail = Path(models_dir), device.strip().lower(), ort.get_available_providers()
+        opts = ort.SessionOptions()
+        opts.log_severity_level = 3
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
+        if dev == "cuda" or (dev == "auto" and "CUDAExecutionProvider" in avail):
+            if "CUDAExecutionProvider" not in avail:
+                raise RuntimeError("CUDAExecutionProvider unavailable")
+            self.device = "cuda"
+            providers: list[Any] = [("CUDAExecutionProvider", CUDA_OPTS), "CPUExecutionProvider"]
+        elif dev in ("cpu", "auto"):
+            self.device = "cpu"
+            opts.intra_op_num_threads = 4
+            providers = ["CPUExecutionProvider"]
+        else:
+            raise ValueError(f"Unsupported DEVICE: {device!r}")
+
+        self._vis = ort.InferenceSession(
+            str(root / "vision_scam.onnx"), sess_options=opts, providers=providers
+        )
+        self._txt = ort.InferenceSession(
+            str(root / "text_scam.onnx"), sess_options=opts, providers=providers
+        )
+        self._tok = Tokenizer.from_file(str(root / "tokenizer.json"))
+        pad = self._tok.token_to_id("<pad>")
+        if pad is None:
+            pad = self._tok.token_to_id("[PAD]")
+        if pad is None and isinstance(self._tok.padding, dict):
+            pad = self._tok.padding.get("pad_id")
+        self._pad_id = int(pad) if pad is not None else 0
+        self.ocr = OcrRunner(ocr_backend, use_cuda=(self.device == "cuda"))
+
+    def warmup(self) -> None:
+        dummy = np.full((64, 64, 3), 128, dtype=np.uint8)
+        for _ in range(2):
+            self.predict_vision(dummy)
+            self.predict_text_batch(["[SURFACE=unknown] [CURR] hello warmup [HIST] "])
+        self.ocr.warmup()
+
+    def predict_vision_tensors(self, tensors: Sequence[np.ndarray]) -> np.ndarray:
+        if not tensors:
+            return np.zeros((0, 5), dtype=np.float32)
+        batch = np.ascontiguousarray(np.concatenate(list(tensors), axis=0), dtype=np.float32)
+        return softmax(self._vis.run(["logits"], {"pixel_values": batch})[0])
+
+    def predict_vision(self, rgb: np.ndarray) -> list[float]:
+        return [float(x) for x in self.predict_vision_tensors([preprocess_vision(rgb)])[0]]
+
+    def predict_text_batch(self, texts: Sequence[str]) -> np.ndarray:
+        if not texts:
+            return np.zeros((0, 5), dtype=np.float32)
+        trunc = [(e.ids[:256], e.attention_mask[:256]) for e in self._tok.encode_batch(list(texts))]
+        seq_len = max(1, max(len(ids) for ids, _ in trunc))
+        ids_arr = np.full((len(trunc), seq_len), self._pad_id, dtype=np.int64)
+        mask_arr = np.zeros((len(trunc), seq_len), dtype=np.int64)
+        for i, (ids, amask) in enumerate(trunc):
+            if ids:
+                ids_arr[i, : len(ids)] = ids
+                mask_arr[i, : len(amask)] = amask
+        return softmax(
+            self._txt.run(["logits"], {"input_ids": ids_arr, "attention_mask": mask_arr})[0]
+        )
+
+    def score_text_and_blocks(
+        self, surface: str, full_text: str, history: str, blocks: Sequence[OcrBlock]
+    ) -> tuple[list[float], bool]:
+        for b in blocks:
+            b.scam_score, b.category = 0.0, CLASSES[0]
+        if not full_text.strip() and not history.strip():
+            return [0.2] * 5, False
+
+        prompt = (
+            f"[SURFACE={surface or 'unknown'}] [CURR] {full_text[:1000]} [HIST] {history[:500]}"
+        )
+        cands = [
+            b
+            for b in blocks
+            if len(b.text) >= 16 and len(b.text.split()) >= 3 and b.confidence >= 0.55
+        ][:24]
+        rows = self.predict_text_batch([prompt, *(b.text for b in cands)])
+        text_probs = [float(x) for x in rows[0]]
+        best_risk = 1.0 - text_probs[0]
+
+        for b, row in zip(cands, rows[1:], strict=True):
+            sc = float(max(0.0, min(1.0, 1.0 - float(row[0]))))
+            b.scam_score = sc
+            b.category = CLASSES[int(np.argmax(row[1:5])) + 1]
+            if len(b.text) >= 18 and sc >= 0.85 and sc > best_risk:
+                text_probs, best_risk = [float(x) for x in row], sc
+        return text_probs, True
+
+    def analyze_visual_regions(
+        self, rgb: np.ndarray, regions: Sequence[VisualRegion]
+    ) -> tuple[list[float], list[float] | None, list[OcrBlock], float]:
+        h, w = rgb.shape[:2]
+        valid: list[tuple[VisualRegion, np.ndarray]] = []
+        for reg in regions[:12]:
+            x1, y1, x2, y2 = reg.bbox
+            px1, py1, px2, py2 = (
+                max(0, int(x1 * w)),
+                max(0, int(y1 * h)),
+                min(w, int(x2 * w)),
+                min(h, int(y2 * h)),
+            )
+            if px2 - px1 >= 32 and py2 - py1 >= 24:
+                valid.append((reg, rgb[py1:py2, px1:px2]))
+        if not valid:
+            return self.predict_vision(rgb), None, [], 0.0
+
+        vis_rows = self.predict_vision_tensors(
+            [preprocess_vision(rgb), *(preprocess_vision_region(c) for _, c in valid)]
+        )
+        full_v_probs = [float(x) for x in vis_rows[0]]
+
+        ocr_order = sorted(
+            range(len(valid)),
+            key=lambda i: (
+                valid[i][0].kind in ("gif_ad", "iframe", "ad_slot"),
+                1.0 - float(vis_rows[i + 1][0]),
+            ),
+            reverse=True,
+        )
+        ocr_targets = {
+            i
+            for i in ocr_order
+            if valid[i][0].kind in ("gif_ad", "iframe", "ad_slot")
+            or 1.0 - float(vis_rows[i + 1][0]) >= 0.25
+        }
+        if len(ocr_targets) > 8:
+            ocr_targets = set(list(i for i in ocr_order if i in ocr_targets)[:8])
+
+        t0 = time.perf_counter()
+        crop_texts = [
+            " ".join(
+                p
+                for p in (self.ocr.extract_crop_text(crop) if i in ocr_targets else "", reg.hint)
+                if p
+            ).strip()[:400]
+            for i, (reg, crop) in enumerate(valid)
+        ]
+        crop_ocr_ms = (time.perf_counter() - t0) * 1000.0
+
+        txt_idx = [i for i, t in enumerate(crop_texts) if len(t) >= 5]
+        txt_map = (
+            dict(
+                zip(txt_idx, self.predict_text_batch([crop_texts[i] for i in txt_idx]), strict=True)
+            )
+            if txt_idx
+            else {}
+        )
+
+        ad_blocks: list[OcrBlock] = []
+        best_ad_probs: list[float] | None = None
+        best_ad_risk = 0.0
+        for i, (reg, _) in enumerate(valid):
+            v_row = vis_rows[i + 1]
+            v_scam = float(max(0.0, min(1.0, 1.0 - float(v_row[0]))))
+            crop_txt, t_row = crop_texts[i], txt_map.get(i)
+            if t_row is not None:
+                t_scam = float(max(0.0, min(1.0, 1.0 - float(t_row[0]))))
+                fused = (
+                    t_row
+                    if t_scam >= 0.72
+                    else (0.20 * v_row + 0.80 * t_row)
+                    if t_scam < 0.25 and len(crop_txt) >= 16
+                    else (0.45 * v_row + 0.55 * t_row)
+                )
+                fused_scam = float(max(0.0, min(1.0, 1.0 - float(fused[0]))))
+            else:
+                fused = v_row
+                min_vis = (
+                    0.65
+                    if reg.kind == "gif_ad"
+                    else (0.72 if reg.kind in ("iframe", "ad_slot") else 0.84)
+                )
+                fused_scam = v_scam if v_scam >= min_vis else v_scam * 0.55
+
+            cat = CLASSES[int(np.argmax(fused[1:5])) + 1]
+            if fused_scam >= 0.72 and cat == "benign":
+                cat = "scam_ad"
+            ad_blocks.append(
+                OcrBlock(
+                    text=crop_txt or f"[AD_REGION:{reg.kind}]",
+                    bbox=reg.bbox,
+                    confidence=0.99,
+                    scam_score=fused_scam,
+                    category=cat,
+                    region_id=reg.region_id,
+                )
+            )
+            if fused_scam >= 0.75 and fused_scam > best_ad_risk:
+                best_ad_risk, best_ad_probs = fused_scam, [float(x) for x in fused]
+        return full_v_probs, best_ad_probs, ad_blocks, crop_ocr_ms
+
+
+# --- FastAPI WebSocket Sidecar ---
+
+
+def parse_frame(data: bytes) -> tuple[str, str, str, list[Any], list[Any], bytes]:
     if len(data) < 4:
         raise ValueError("malformed frame: too short")
     hlen = int.from_bytes(data[:4], "big")
@@ -44,8 +561,54 @@ def parse_frame(data: bytes) -> tuple[str, str, str, bytes]:
         str(hdr.get("id", "")),
         str(hdr.get("surface_type") or "unknown"),
         str(hdr.get("history_text") or ""),
+        hdr["dom_blocks"] if isinstance(hdr.get("dom_blocks"), list) else [],
+        hdr["visual_regions"] if isinstance(hdr.get("visual_regions"), list) else [],
         img,
     )
+
+
+def _parse_bbox(raw: Any) -> tuple[float, float, float, float] | None:
+    if not isinstance(raw, list) or len(raw) != 4:
+        return None
+    try:
+        x1, y1, x2, y2 = (max(0.0, min(1.0, float(v))) for v in raw)
+    except (TypeError, ValueError):
+        logger.debug("Skipping invalid bbox")
+        return None
+    return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
+
+
+def parse_visual_regions(raw_vis: list[Any]) -> list[VisualRegion]:
+    out: list[VisualRegion] = []
+    for item in raw_vis[:12]:
+        if not isinstance(item, dict) or (box := _parse_bbox(item.get("bbox"))) is None:
+            continue
+        if box[2] - box[0] < 0.04 or box[3] - box[1] < 0.03:
+            continue
+        out.append(
+            VisualRegion(
+                box,
+                str(item.get("kind") or "ad_slot").strip()[:24],
+                unicodedata.normalize("NFC", str(item.get("hint") or "")).strip()[:160],
+                str(item.get("id") or "").strip()[:24],
+            )
+        )
+    return out
+
+
+def parse_dom_blocks(raw_dom: list[Any]) -> tuple[list[OcrBlock], str]:
+    blocks, total = [], 0
+    for item in raw_dom[:24]:
+        if not isinstance(item, dict) or (box := _parse_bbox(item.get("bbox"))) is None:
+            continue
+        txt = unicodedata.normalize("NFC", str(item.get("text") or "")).strip()
+        if not txt or total + len(txt) > 4000:
+            if total + len(txt) > 4000:
+                break
+            continue
+        blocks.append(OcrBlock(txt, box, 0.99))
+        total += len(txt) + 1
+    return blocks, " ".join(b.text for b in blocks)[:4000]
 
 
 def decode_ram(raw: bytes) -> tuple[np.ndarray, str | None]:
@@ -76,16 +639,13 @@ def create_app(
         )
         dev = device if device is not None else os.environ.get("DEVICE", "auto")
         ocr = ocr_backend if ocr_backend is not None else os.environ.get("OCR_BACKEND", "rapidocr")
-
         rt = InferenceRuntime(mdir, device=dev, ocr_backend=ocr)
         rt.warmup()
         pool = ThreadPoolExecutor(
             max_workers=max(4, max_concurrent * 2), thread_name_prefix="infer"
         )
-        application.state.rt = rt
-        application.state.pool = pool
-        application.state.sem = asyncio.Semaphore(max_concurrent)
-        application.state.ready = True
+        application.state.rt, application.state.pool = rt, pool
+        application.state.sem, application.state.ready = asyncio.Semaphore(max_concurrent), True
         try:
             yield
         finally:
@@ -94,21 +654,20 @@ def create_app(
 
     application = FastAPI(title="antiscam-inference", lifespan=lifespan)
     application.state.ready = False
-    application.state.rt = None
-    application.state.pool = None
-    application.state.sem = None
+    application.state.rt = application.state.pool = application.state.sem = None
 
     @application.get("/healthz")
     async def healthz() -> Response:
         rt: InferenceRuntime | None = application.state.rt
         ok = bool(application.state.ready and rt is not None)
-        body = {
-            "status": "ok" if ok else "starting",
-            "models_ready": ok,
-            "device": rt.device if rt else "cpu",
-        }
         return Response(
-            content=orjson.dumps(body),
+            content=orjson.dumps(
+                {
+                    "status": "ok" if ok else "starting",
+                    "models_ready": ok,
+                    "device": rt.device if rt else "cpu",
+                }
+            ),
             status_code=200 if ok else 503,
             media_type="application/json",
         )
@@ -124,8 +683,7 @@ def create_app(
             return
 
         await ws.accept()
-        send_lock = asyncio.Lock()
-        tasks: set[asyncio.Task[None]] = set()
+        send_lock, tasks = asyncio.Lock(), set()
 
         async def send_reply(payload: dict[str, Any]) -> None:
             raw = orjson.dumps(payload)
@@ -138,10 +696,9 @@ def create_app(
                     logger.debug("WS send skipped after disconnect: %s", exc)
 
         async def handle_frame(frame: bytes) -> None:
-            t0 = time.perf_counter()
-            req_id = ""
+            t0, req_id = time.perf_counter(), ""
             try:
-                req_id, surface, hist, img_bytes = parse_frame(frame)
+                req_id, surface, hist, raw_dom, raw_vis, img_bytes = parse_frame(frame)
             except ValueError as exc:
                 await send_reply({"id": req_id, "ok": False, "error": str(exc)})
                 return
@@ -159,26 +716,79 @@ def create_app(
                     finally:
                         img_bytes = b""
 
-                    def run_ocr() -> tuple[list[Any], str, float]:
-                        ts = time.perf_counter()
-                        b, t = rt.ocr.extract(rgb, ftxt)
-                        return b, t, (time.perf_counter() - ts) * 1000.0
+                    dom_blocks, dom_full_txt = parse_dom_blocks(raw_dom)
+                    vis_regions = parse_visual_regions(raw_vis)
+                    fast_path = (len(dom_full_txt) >= 16 or bool(vis_regions)) and surface not in (
+                        "short_video",
+                        "ad",
+                    )
+                    best_ad_probs: list[float] | None = None
+                    ad_blocks: list[OcrBlock] = []
 
                     def run_vis() -> tuple[list[float], float]:
                         ts = time.perf_counter()
                         return rt.predict_vision(rgb), (time.perf_counter() - ts) * 1000.0
 
-                    (blocks, full_txt, ocr_ms), (v_probs, vis_ms) = await asyncio.gather(
-                        loop.run_in_executor(pool, run_ocr),
-                        loop.run_in_executor(pool, run_vis),
-                    )
+                    if fast_path:
+                        blocks, full_txt = dom_blocks, dom_full_txt
+                        if vis_regions:
+
+                            def run_crops() -> tuple[
+                                list[float], list[float] | None, list[OcrBlock], float, float
+                            ]:
+                                ts = time.perf_counter()
+                                vp, adp, ab, c_ms = rt.analyze_visual_regions(rgb, vis_regions)
+                                return (
+                                    vp,
+                                    adp,
+                                    ab,
+                                    c_ms,
+                                    max(0.0, (time.perf_counter() - ts) * 1000.0 - c_ms),
+                                )
+
+                            (
+                                v_probs,
+                                best_ad_probs,
+                                ad_blocks,
+                                ocr_ms,
+                                vis_ms,
+                            ) = await loop.run_in_executor(pool, run_crops)
+                        else:
+                            ocr_ms = 0.0
+                            v_probs, vis_ms = await loop.run_in_executor(pool, run_vis)
+                    else:
+
+                        def run_ocr() -> tuple[list[OcrBlock], str, float]:
+                            ts = time.perf_counter()
+                            b, t = rt.ocr.extract(rgb, ftxt)
+                            return b, t, (time.perf_counter() - ts) * 1000.0
+
+                        (blocks, full_txt, ocr_ms), (v_probs, vis_ms) = await asyncio.gather(
+                            loop.run_in_executor(pool, run_ocr), loop.run_in_executor(pool, run_vis)
+                        )
 
                     ts = time.perf_counter()
                     t_probs, has_ocr = await loop.run_in_executor(
-                        pool, rt.score_text_and_blocks, surface, full_txt, hist, blocks, v_probs
+                        pool, rt.score_text_and_blocks, surface, full_txt, hist, blocks
                     )
-                    txt_ms = (time.perf_counter() - ts) * 1000.0
-                    tot_ms = (time.perf_counter() - t0) * 1000.0
+                    if ad_blocks:
+                        blocks = [*blocks, *ad_blocks]
+                        if best_ad_probs is not None:
+                            ad_risk = 1.0 - best_ad_probs[0]
+                            if ad_risk > 1.0 - v_probs[0]:
+                                v_probs = best_ad_probs
+                            if ad_risk > 1.0 - t_probs[0]:
+                                t_probs, has_ocr = best_ad_probs, True
+                            if ad_txts := [
+                                b.text
+                                for b in ad_blocks
+                                if b.scam_score >= 0.75 and not b.text.startswith("[AD_REGION:")
+                            ]:
+                                full_txt = " ".join([full_txt, *ad_txts]).strip()[:4000]
+                    txt_ms, tot_ms = (
+                        (time.perf_counter() - ts) * 1000.0,
+                        (time.perf_counter() - t0) * 1000.0,
+                    )
 
                 await send_reply(
                     {
@@ -210,12 +820,11 @@ def create_app(
                 if msg.get("type") == "websocket.disconnect":
                     break
                 raw = msg.get("bytes")
-                coro = (
+                task = asyncio.create_task(
                     handle_frame(raw)
                     if raw is not None
                     else send_reply({"id": "", "ok": False, "error": "expected binary frame"})
                 )
-                task = asyncio.create_task(coro)
                 del raw
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)

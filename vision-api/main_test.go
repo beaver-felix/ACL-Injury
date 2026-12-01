@@ -3,7 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"image"
@@ -29,7 +33,7 @@ type fakeClient struct {
 	fn    func(ctx context.Context, img []byte, surf, hist string) (InferResponse, error)
 }
 
-func (f *fakeClient) Infer(ctx context.Context, img []byte, surf, hist string) (InferResponse, error) {
+func (f *fakeClient) Infer(ctx context.Context, img []byte, surf, hist string, _ []DOMBlock, _ []VisualRegion) (InferResponse, error) {
 	f.calls.Add(1)
 	if f.fn != nil {
 		return f.fn(ctx, img, surf, hist)
@@ -44,7 +48,7 @@ func makePNG(t *testing.T, w, h int, base uint8) []byte {
 	im := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
-			im.SetRGBA(x, y, color.RGBA{R: uint8((int(base) + x*2) % 256), G: base, B: uint8((int(base) + y) % 256), A: 255})
+			im.SetRGBA(x, y, color.RGBA{uint8((int(base) + x*2) % 256), base, uint8((int(base) + y) % 256), 255})
 		}
 	}
 	var buf bytes.Buffer
@@ -89,14 +93,14 @@ func TestImageValidationDHashAndSession(t *testing.T) {
 		t.Fatalf("expected payload too large, got %v", err)
 	}
 	if _, err := validateAndHash(makePNG(t, 32, 32, 10), defaultMaxImageBytes); !errors.Is(err, errInvalidImage) {
-		t.Fatalf("expected invalid dimensions for 32x32, got %v", err)
+		t.Fatalf("expected invalid dimensions, got %v", err)
 	}
 
 	now := time.Unix(1000, 0)
 	st := newSessionStore(2, 10*time.Second, func() time.Time { return now })
 	st.Put("s1", "t1", SessionState{LastDHash: h1, HasLastDHash: true, LastSurface: "chat", LastFrameTsMs: 1000})
 	st.Put("s2", "t1", SessionState{LastFrameSeq: 2})
-	st.Put("s3", "t1", SessionState{LastFrameSeq: 3}) // evicts s1 (LRU)
+	st.Put("s3", "t1", SessionState{LastFrameSeq: 3})
 	if _, ok := st.Get("s1", "t1"); ok {
 		t.Fatal("expected s1 evicted by LRU")
 	}
@@ -107,18 +111,19 @@ func TestImageValidationDHashAndSession(t *testing.T) {
 }
 
 func TestPolicyFusionEMAHysteresisPIIAndBoxMerge(t *testing.T) {
-	fused := fuseScores([5]float64{0.9, 0.1, 0, 0, 0}, [5]float64{0.1, 0.9, 0, 0, 0}, "chat", true)
-	if math.Abs(fused.SocialEngineering-0.70) > 1e-6 {
-		t.Fatalf("expected chat text weight 0.75 -> 0.70, got %v", fused.SocialEngineering)
+	if f := fuseScores([5]float64{0.9, 0.1}, [5]float64{0.1, 0.9}, "chat", true); math.Abs(f.SocialEngineering-0.74) > 1e-6 {
+		t.Fatalf("chat weight mismatch: %v", f.SocialEngineering)
 	}
-	visOnly := fuseScores([5]float64{0.2, 0, 0, 0.8, 0}, [5]float64{1, 0, 0, 0, 0}, "chat", false)
-	if math.Abs(visOnly.ScamAd-0.8) > 1e-6 {
-		t.Fatalf("expected vision-only fallback 0.8, got %v", visOnly.ScamAd)
+	if nf := fuseScores([5]float64{0.05, 0, 0, 0.95}, [5]float64{0.95, 0.01, 0.01, 0.02, 0.01}, "webpage", true); 1.0-nf.Benign >= 0.20 {
+		t.Fatalf("benign webpage risk too high: %v", 1.0-nf.Benign)
 	}
-	if nextVerdict(0.50, "safe") != "suspicious" || nextVerdict(0.35, "suspicious") != "suspicious" ||
-		nextVerdict(0.30, "suspicious") != "safe" || nextVerdict(0.75, "suspicious") != "malicious" ||
-		nextVerdict(0.60, "malicious") != "malicious" || nextVerdict(0.50, "malicious") != "suspicious" {
-		t.Fatal("hysteresis state transition mismatch")
+	if vo := fuseScores([5]float64{0.2, 0, 0, 0.8}, [5]float64{1}, "chat", false); math.Abs(vo.ScamAd-0.8) > 1e-6 {
+		t.Fatalf("vision-only mismatch: %v", vo.ScamAd)
+	}
+	if nextVerdict(0.65, "safe") != "suspicious" || nextVerdict(0.50, "suspicious") != "suspicious" ||
+		nextVerdict(0.40, "suspicious") != "safe" || nextVerdict(0.80, "suspicious") != "malicious" ||
+		nextVerdict(0.65, "malicious") != "malicious" || nextVerdict(0.55, "malicious") != "suspicious" {
+		t.Fatal("hysteresis mismatch")
 	}
 	scrubbed := scrubPII("Gọi 0912345678 email a@b.com https://evil.test mã OTP 998877")
 	for _, leak := range []string{"0912345678", "a@b.com", "evil.test", "998877"} {
@@ -128,10 +133,29 @@ func TestPolicyFusionEMAHysteresisPIIAndBoxMerge(t *testing.T) {
 	}
 	dirs, act := buildDirectives("malicious", "social_engineering", 0.90, []OCRBlock{
 		{Text: "Chuyển khoản OTP 123456", BBox: [4]float64{0.1, 0.2, 0.5, 0.26}, ScamScore: 0.91},
-		{Text: "ngay lập tức", BBox: [4]float64{0.1, 0.27, 0.5, 0.32}, ScamScore: 0.85}, // vertical gap <= 0.02 -> merges!
-	}, "vi")
+		{Text: "ngay lập tức", BBox: [4]float64{0.1, 0.27, 0.5, 0.32}, ScamScore: 0.85},
+	}, "vi", "chat")
 	if act != "overlay_warning" || len(dirs) != 1 || !dirs[0].AllowOverride || strings.Contains(dirs[0].OCRTextAnchor, "123456") {
-		t.Fatalf("unexpected directives: action=%s dirs=%+v", act, dirs)
+		t.Fatalf("unexpected directives: %s %+v", act, dirs)
+	}
+	if wsDirs, wsAct := buildDirectives("suspicious", "scam_ad", 0.65, nil, "en", "webpage"); wsAct != "none" || len(wsDirs) != 0 {
+		t.Fatalf("expected low-certainty webpage toast suppressed: %s %+v", wsAct, wsDirs)
+	}
+	if lowDirs, lowAct := buildDirectives("malicious", "social_engineering", 0.80, []OCRBlock{
+		{Text: "Home About Contact", BBox: [4]float64{0, 0, 0.4, 0.06}, ScamScore: 0.05},
+	}, "en", "chat"); lowAct != "badge_warn" || len(lowDirs) != 1 {
+		t.Fatalf("expected badge_warn fallback: %s %+v", lowAct, lowDirs)
+	}
+	if shouldMerge([4]float64{0.05, 0.2, 0.30, 0.3}, [4]float64{0.29, 0.31, 0.80, 0.4}) {
+		t.Fatal("barely-touching columns should not merge")
+	}
+	adBlocks := make([]OCRBlock, 8)
+	for i := range adBlocks {
+		y1 := 0.05 + float64(i)*0.105
+		adBlocks[i] = OCRBlock{Text: "nha cai uy tin", BBox: [4]float64{0.1, y1, 0.9, y1 + 0.095}, ScamScore: 0.92, Category: "scam_ad", RegionID: "vr_" + string(rune('a'+i))}
+	}
+	if adDirs, _ := buildDirectives("malicious", "scam_ad", 0.92, adBlocks, "vi", "webpage"); len(adDirs) != 8 {
+		t.Fatalf("expected 8 distinct ad directives, got %d", len(adDirs))
 	}
 }
 
@@ -141,50 +165,53 @@ func TestHTTPAnalyzeDedupAndErrorCodes(t *testing.T) {
 		newSessionStore(100, time.Minute, time.Now), fc)
 
 	rr := httptest.NewRecorder()
-	router.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if rr.Code != http.StatusServiceUnavailable {
+	router.ServeHTTP(rr, httptest.NewRequest("GET", "/healthz", nil))
+	if rr.Code != 503 {
 		t.Fatalf("expected 503 healthz, got %d", rr.Code)
 	}
 	fc.ready.Store(true)
 	rr = httptest.NewRecorder()
-	router.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if rr.Code != http.StatusOK {
+	router.ServeHTTP(rr, httptest.NewRequest("GET", "/healthz", nil))
+	if rr.Code != 200 {
 		t.Fatalf("expected 200 healthz, got %d", rr.Code)
 	}
 
 	fc.fn = func(context.Context, []byte, string, string) (InferResponse, error) {
 		return InferResponse{
-			VisionProbs: [5]float64{0.05, 0.90, 0.02, 0.02, 0.01},
-			TextProbs:   [5]float64{0.02, 0.95, 0.01, 0.01, 0.01},
-			HasOCRText:  true, OCRFullText: "Chuyển khoản gấp OTP 482910",
+			VisionProbs: [5]float64{0.05, 0.90, 0.02, 0.02, 0.01}, TextProbs: [5]float64{0.02, 0.95, 0.01, 0.01, 0.01},
+			HasOCRText: true, OCRFullText: "Chuyển khoản gấp OTP 482910",
 			OCRBlocks: []OCRBlock{{Text: "Chuyển khoản gấp OTP 482910", BBox: [4]float64{0.2, 0.3, 0.8, 0.5}, Confidence: 0.95, ScamScore: 0.95, Category: "social_engineering"}},
 		}, nil
 	}
-	frame := makePNG(t, 64, 64, 100)
-	nowMs := time.Now().UnixMilli()
+	frame, nowMs := makePNG(t, 64, 64, 100), time.Now().UnixMilli()
 	m1, _ := json.Marshal(FrameMetadata{SessionID: "sess-12345678", TabID: "t1", FrameSeq: 1, TimestampMs: nowMs, SurfaceType: "chat", Locale: "vi"})
-	rr1 := httptest.NewRecorder()
-	router.ServeHTTP(rr1, makeAnalyzeReq(t, frame, string(m1)))
-	if rr1.Code != http.StatusOK {
-		t.Fatalf("frame 1 failed: %d %s", rr1.Code, rr1.Body.String())
-	}
-	var resp1 AnalyzeResponse
-	_ = json.Unmarshal(rr1.Body.Bytes(), &resp1)
-	if resp1.Verdict != "malicious" || resp1.DedupHit || len(resp1.Directives) != 1 {
-		t.Fatalf("unexpected resp1: %+v", resp1)
+	var r1, r2, r3 AnalyzeResponse
+	rec1 := httptest.NewRecorder()
+	router.ServeHTTP(rec1, makeAnalyzeReq(t, frame, string(m1)))
+	_ = json.Unmarshal(rec1.Body.Bytes(), &r1)
+	if rec1.Code != 200 || r1.Verdict != "malicious" || r1.DedupHit || len(r1.Directives) != 1 {
+		t.Fatalf("frame 1 failed: %d %+v", rec1.Code, r1)
 	}
 
-	// Identical frame -> Stage 0 dedup hit, sidecar NOT called a second time.
 	m2, _ := json.Marshal(FrameMetadata{SessionID: "sess-12345678", TabID: "t1", FrameSeq: 2, TimestampMs: nowMs + 300, SurfaceType: "chat", Locale: "vi"})
-	rr2 := httptest.NewRecorder()
-	router.ServeHTTP(rr2, makeAnalyzeReq(t, frame, string(m2)))
-	var resp2 AnalyzeResponse
-	_ = json.Unmarshal(rr2.Body.Bytes(), &resp2)
-	if !resp2.DedupHit || fc.calls.Load() != 1 {
-		t.Fatalf("expected dedup hit with 1 sidecar call, got dedup=%v calls=%d", resp2.DedupHit, fc.calls.Load())
+	rec2 := httptest.NewRecorder()
+	router.ServeHTTP(rec2, makeAnalyzeReq(t, frame, string(m2)))
+	_ = json.Unmarshal(rec2.Body.Bytes(), &r2)
+	if !r2.DedupHit || fc.calls.Load() != 1 {
+		t.Fatalf("expected dedup hit, got %+v calls=%d", r2, fc.calls.Load())
 	}
 
-	// Error codes: 422, 415, 413, 503, 504
+	m3, _ := json.Marshal(FrameMetadata{
+		SessionID: "sess-12345678", TabID: "t1", FrameSeq: 3, TimestampMs: nowMs + 600, SurfaceType: "chat", Locale: "vi",
+		DOMBlocks: []DOMBlock{{Text: "Chuyển khoản gấp OTP 482910", BBox: [4]float64{0.1, 0.2, 0.8, 0.3}}},
+	})
+	rec3 := httptest.NewRecorder()
+	router.ServeHTTP(rec3, makeAnalyzeReq(t, frame, string(m3)))
+	_ = json.Unmarshal(rec3.Body.Bytes(), &r3)
+	if r3.DedupHit || fc.calls.Load() != 2 {
+		t.Fatalf("expected dom change to bypass dedup: %+v calls=%d", r3, fc.calls.Load())
+	}
+
 	for _, tc := range []struct {
 		name string
 		img  []byte
@@ -195,9 +222,7 @@ func TestHTTPAnalyzeDedupAndErrorCodes(t *testing.T) {
 		{"422", frame, `{"session_id":"x"}`, nil, 422},
 		{"415", []byte("not-image"), string(m1), nil, 415},
 		{"413", bytes.Repeat([]byte{0xFF}, 5000), string(m1), nil, 413},
-		{"503", makePNG(t, 64, 64, 20), string(m1), func(context.Context, []byte, string, string) (InferResponse, error) {
-			return InferResponse{}, errSidecarDown
-		}, 503},
+		{"503", makePNG(t, 64, 64, 20), string(m1), func(context.Context, []byte, string, string) (InferResponse, error) { return InferResponse{}, errSidecarDown }, 503},
 		{"504", makePNG(t, 64, 64, 40), string(m1), func(ctx context.Context, _ []byte, _, _ string) (InferResponse, error) {
 			<-ctx.Done()
 			return InferResponse{}, ctx.Err()
@@ -268,8 +293,7 @@ func TestSidecarWSMultiplexAndReconnect(t *testing.T) {
 		wg.Add(1)
 		go func(surf string) {
 			defer wg.Done()
-			r, err := sc.Infer(context.Background(), []byte("x"), surf, "")
-			if err != nil || r.OCRFullText != "ok-"+surf {
+			if r, err := sc.Infer(context.Background(), []byte("x"), surf, "", nil, nil); err != nil || r.OCRFullText != "ok-"+surf {
 				errs <- errors.New("bad ws correlation")
 			}
 		}(s)
@@ -280,13 +304,47 @@ func TestSidecarWSMultiplexAndReconnect(t *testing.T) {
 		t.Fatal(e)
 	}
 
-	if _, err := sc.Infer(context.Background(), []byte("x"), "chat", "drop"); err == nil {
+	if _, err := sc.Infer(context.Background(), []byte("x"), "chat", "drop", nil, nil); err == nil {
 		t.Fatal("expected error on disconnect")
 	}
 	for dl := time.Now().Add(2 * time.Second); (conns.Load() < 2 || !sc.Ready(context.Background())) && time.Now().Before(dl); {
 		time.Sleep(15 * time.Millisecond)
 	}
-	if r, err := sc.Infer(context.Background(), []byte("x"), "webpage", ""); err != nil || r.OCRFullText != "ok-webpage" {
+	if r, err := sc.Infer(context.Background(), []byte("x"), "webpage", "", nil, nil); err != nil || r.OCRFullText != "ok-webpage" {
 		t.Fatalf("post-reconnect failed: %+v %v", r, err)
+	}
+}
+
+func TestGatewayHMACAuthAndHealthzLoad(t *testing.T) {
+	fc := &fakeClient{}
+	fc.ready.Store(true)
+	secret := "test-shared-secret-32-chars-long"
+	router := newRouter(Config{MaxConcurrent: 4, GatewaySecret: secret}, newSessionStore(10, time.Minute, time.Now), fc)
+
+	frame := makePNG(t, 64, 64, 50)
+	meta, _ := json.Marshal(FrameMetadata{SessionID: "sess-auth-01", TabID: "t1", FrameSeq: 1, TimestampMs: time.Now().UnixMilli(), SurfaceType: "chat", Locale: "en"})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, makeAnalyzeReq(t, frame, string(meta)))
+	if rec.Code != 401 {
+		t.Fatalf("expected 401 without token, got %d", rec.Code)
+	}
+
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"u1","exp":4102444800}`))
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(payload))
+	req := makeAnalyzeReq(t, frame, string(meta))
+	req.Header.Set("Authorization", "Bearer "+payload+"."+hex.EncodeToString(mac.Sum(nil)))
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("expected 200 with valid HMAC token, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	hrec := httptest.NewRecorder()
+	router.ServeHTTP(hrec, httptest.NewRequest("GET", "/healthz", nil))
+	var hb map[string]any
+	_ = json.Unmarshal(hrec.Body.Bytes(), &hb)
+	if hb["max_concurrent"] != float64(4) || hb["status"] != "ok" {
+		t.Fatalf("unexpected healthz payload: %+v", hb)
 	}
 }

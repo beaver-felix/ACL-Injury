@@ -6,13 +6,14 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   contracts:
@@ -31,6 +32,8 @@ jobs:
           python-version: "3.12"
           version: "0.13.9"
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
+          cache-suffix: "contracts"
           require-checksums: true
 
       - name: Install locked test dependencies
@@ -44,3 +47,388 @@ jobs:
 
       - name: Check documentation links and task IDs
         run: uv run --locked python -m scripts.check_docs
+
+  backend:
+    name: Backend control plane (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: backend/go.sum
+
+      - name: Vet backend
+        env:
+          CGO_ENABLED: "1"
+        run: go vet ./...
+
+      - name: Test backend with race detector
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race -count=1 -v ./...
+
+      - name: Build backend binary
+        env:
+          CGO_ENABLED: "1"
+          GOOS: linux
+        run: go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/antiscam-backend" .
+
+  gateway:
+    name: Vision API gateway (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: vision-api
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: vision-api/go.mod
+          cache: true
+          cache-dependency-path: vision-api/go.sum
+
+      - name: Vet gateway
+        run: go vet ./...
+
+      - name: Test gateway with race detector
+        run: go test -race -count=1 -v ./...
+
+      - name: Build static gateway binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+        run: go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/antiscam-gateway" .
+
+  inference:
+    name: Inference sidecar (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: vision-api/inference
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+          version: "0.13.9"
+          working-directory: "vision-api/inference"
+          enable-cache: true
+          cache-dependency-glob: "vision-api/inference/uv.lock"
+          cache-suffix: "inference"
+          require-checksums: true
+
+      - name: Install locked inference dependencies
+        run: uv sync --locked --group dev
+
+      - name: Lint inference code with Ruff
+        run: uv run --locked ruff check .
+
+      - name: Test inference sidecar
+        run: uv run --locked python -m pytest test_infer.py -v
+
+  extension:
+    name: Chrome extension & scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate deploy script syntax
+        run: bash -n deploy.sh
+
+      - name: Validate Docker Compose config
+        run: docker compose config --quiet
+
+      - name: Validate Chrome extension JS syntax
+        run: |
+          for file in chrome-ext/*.js; do
+            node --check "$file"
+          done
+
+      - name: Validate Chrome MV3 manifest and local assets
+        run: |
+          node - <<'JS'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const root = "chrome-ext";
+          const manifest = JSON.parse(
+            fs.readFileSync(path.join(root, "manifest.json"), "utf8"),
+          );
+          if (manifest.manifest_version !== 3) {
+            throw new Error("manifest_version must be 3");
+          }
+          if (!manifest.name || !manifest.version) {
+            throw new Error("manifest missing name or version");
+          }
+
+          const assets = [
+            manifest.background?.service_worker,
+            manifest.side_panel?.default_path,
+            manifest.options_ui?.page,
+            ...(manifest.content_scripts || []).flatMap((cs) => [
+              ...(cs.js || []),
+              ...(cs.css || []),
+            ]),
+          ].filter(Boolean);
+
+          for (const rel of assets) {
+            const full = path.join(root, rel);
+            if (!fs.existsSync(full)) {
+              throw new Error(`missing manifest asset: ${full}`);
+            }
+          }
+
+          const popupPath = path.join(
+            root,
+            manifest.side_panel?.default_path || "popup.html",
+          );
+          const html = fs.readFileSync(popupPath, "utf8");
+          for (const match of html.matchAll(/<script[^>]+src="([^"]+)"/g)) {
+            const src = match[1];
+            if (!src.includes("://") && !fs.existsSync(path.join(root, src))) {
+              throw new Error(`missing script in ${popupPath}: ${src}`);
+            }
+          }
+
+          console.log(
+            `PASS chrome-ext: MV3 manifest and ${assets.length} asset refs valid`,
+          );
+          JS
+
+      - name: Upload Chrome extension artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: antiscam-chrome-ext
+          path: chrome-ext/
+          retention-days: 14
+          if-no-files-found: error
+
+  integration-smoke:
+    name: Full-stack offline smoke
+    needs:
+      - backend
+      - gateway
+      - inference
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: |
+            backend/go.sum
+            vision-api/go.sum
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+          version: "0.13.9"
+          working-directory: "vision-api/inference"
+          enable-cache: true
+          cache-dependency-glob: "vision-api/inference/uv.lock"
+          cache-suffix: "inference"
+          require-checksums: true
+
+      - name: Install locked inference dependencies
+        working-directory: vision-api/inference
+        run: uv sync --locked --group dev
+
+      - name: Run 3-service offline synthetic smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMPDIR="$(mktemp -d)"
+          PIDS=()
+          cleanup() {
+            local rc=$?
+            for p in "${PIDS[@]}"; do
+              [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null && kill "$p" 2>/dev/null || true
+            done
+            wait 2>/dev/null || true
+            if [[ "$rc" -ne 0 ]]; then
+              for log in inference gateway backend; do
+                if [[ -f "$TMPDIR/$log.log" ]]; then
+                  echo "::group::$log log"
+                  cat "$TMPDIR/$log.log"
+                  echo "::endgroup::"
+                fi
+              done
+            fi
+            rm -rf "$TMPDIR"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+
+          MODELS_DIR="$TMPDIR/models"
+          uv run --project vision-api/inference --locked python \
+            vision-api/inference/test_infer.py --output-dir "$MODELS_DIR"
+
+          (cd vision-api && CGO_ENABLED=0 GOOS=linux go build -o "$TMPDIR/gateway" .)
+          (cd backend && CGO_ENABLED=1 GOOS=linux go build -o "$TMPDIR/backend" .)
+
+          MODELS_DIR="$MODELS_DIR" DEVICE=cpu OCR_BACKEND=fixture PORT=18090 \
+            uv run --project vision-api/inference --locked python -m uvicorn \
+              --app-dir vision-api/inference app:app --host 127.0.0.1 --port 18090 \
+              >"$TMPDIR/inference.log" 2>&1 &
+          PIDS+=($!)
+
+          for _ in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:18090/healthz >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:18090/healthz >/dev/null
+
+          PORT=18080 SIDECAR_WS_URL=ws://127.0.0.1:18090/ws/infer \
+            GATEWAY_SECRET=ci-smoke-synthetic-secret \
+            "$TMPDIR/gateway" >"$TMPDIR/gateway.log" 2>&1 &
+          PIDS+=($!)
+
+          for _ in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:18080/healthz >/dev/null
+
+          PORT=18081 USERS_DB_PATH="$TMPDIR/users.duckdb" \
+            GATEWAYS_DB_PATH="$TMPDIR/gateways.duckdb" \
+            GATEWAY_SECRET=ci-smoke-synthetic-secret \
+            LOCAL_GATEWAY_URL=http://127.0.0.1:18080 \
+            HEALTH_INTERVAL_SEC=1 \
+            "$TMPDIR/backend" >"$TMPDIR/backend.log" 2>&1 &
+          PIDS+=($!)
+
+          for _ in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:18081/healthz >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:18081/healthz >/dev/null
+
+          uv run --project vision-api/inference --locked python - <<'PY'
+          import sys
+          import time
+
+          sys.path.insert(0, "vision-api/inference")
+          import httpx
+          import orjson
+          from test_infer import make_png
+
+          with httpx.Client(timeout=10.0) as client:
+              reg = client.post(
+                  "http://127.0.0.1:18081/v1/auth/register",
+                  json={
+                      "username": "ci_smoke_user",
+                      "password": "ci-smoke-password-123",
+                  },
+              )
+              assert reg.status_code == 201, reg.text
+              auth_hdr = {"Authorization": "Bearer " + reg.json()["token"]}
+              me = client.get("http://127.0.0.1:18081/v1/auth/me", headers=auth_hdr)
+              assert me.status_code == 200, me.text
+
+              gw = None
+              for _ in range(20):
+                  resp = client.get("http://127.0.0.1:18081/v1/gateway", headers=auth_hdr)
+                  if resp.status_code == 200 and resp.json().get("status") == "up":
+                      gw = resp.json()
+                      break
+                  time.sleep(0.25)
+              assert gw and gw["gateway_url"] == "http://127.0.0.1:18080"
+              assert gw["gateway_token"], f"missing HMAC token: {gw}"
+
+              gw_url = gw["gateway_url"]
+              gw_hdr = {"Authorization": "Bearer " + gw["gateway_token"]}
+              now_ms = int(time.time() * 1000)
+
+              benign_png = make_png((128, 128, 128), "hello team meeting")
+              benign_meta = orjson.dumps(
+                  {
+                      "session_id": "ci_smoke_sess_01",
+                      "tab_id": "t_benign",
+                      "frame_seq": 1,
+                      "timestamp_ms": now_ms,
+                      "surface_type": "chat",
+                      "locale": "en",
+                  }
+              ).decode()
+
+              unauth = client.post(
+                  f"{gw_url}/v1/analyze",
+                  files={"image": ("frame.png", benign_png, "image/png")},
+                  data={"metadata": benign_meta},
+              )
+              assert unauth.status_code == 401, unauth.status_code
+
+              r_benign = client.post(
+                  f"{gw_url}/v1/analyze",
+                  headers=gw_hdr,
+                  files={"image": ("frame.png", benign_png, "image/png")},
+                  data={"metadata": benign_meta},
+              )
+              assert r_benign.status_code == 200, r_benign.text
+              b_body = r_benign.json()
+              assert b_body["verdict"] == "safe", b_body
+
+              scam_png = make_png((128, 128, 128), "Chuyển khoản khẩn cấp mã OTP")
+              scam_meta = orjson.dumps(
+                  {
+                      "session_id": "ci_smoke_sess_01",
+                      "tab_id": "t_scam",
+                      "frame_seq": 1,
+                      "timestamp_ms": now_ms + 500,
+                      "surface_type": "chat",
+                      "locale": "vi",
+                  }
+              ).decode()
+              r_scam = client.post(
+                  f"{gw_url}/v1/analyze",
+                  headers=gw_hdr,
+                  files={"image": ("frame.png", scam_png, "image/png")},
+                  data={"metadata": scam_meta},
+              )
+              assert r_scam.status_code == 200, r_scam.text
+              s_body = r_scam.json()
+              assert s_body["verdict"] == "malicious", s_body
+              assert len(s_body.get("directives") or []) >= 1, s_body
+
+          print(
+              "PASS integration-smoke:",
+              b_body["verdict"],
+              s_body["verdict"],
+              f"directives={len(s_body['directives'])}",
+          )
+          PY

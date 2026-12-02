@@ -1,51 +1,56 @@
-# ACL Injury
-> Low-latency browser anti-scam protection.
+# ScamLens VN
 
-## Architecture
-```
-chrome-ext/ (MV3) ────auth/gw────▶ backend/ (Go :8081, 3 Duck DBs, control plane)
-    │                                  │
-    │ POST /v1/analyze (HMAC)          │ /healthz || restart
-    │                                  ▼
-    └───────────────────────────▶ vision-api/ (Go :8080 ◀──WebSocket──▶ Python ONNX/RapidOCR :8090)
-```
-| component's name | description |
-| ---- | ----------- |
-| `chrome-ext/` | MV3 extension: request gateway address, DOM hot-path + ad crops, DOM overlays, click/submit hold-and-verify gate.|
-| `backend/` | Golang control plane (`:8081`): 512MB in-memory DuckDB session cache, persistent `users.duckdb` & `gateways.duckdb`, gateway health/load monitor, auto-restart (`command`/`docker`), webhook alerts. |
-| `vision-api/` | Golang HTTP gateway (`:8080`, dHash/DOM dedup, EMA + hysteresis, PII scrub, EN/VI directives) + `inference/` Python (`uv`) ONNX/RapidOCR WebSocket sidecar (`:8090`).|
+Kiểm tra ảnh và tin nhắn đáng ngờ trước khi chuyển tiền hoặc chia sẻ mã. Giao diện tiếng Việt chạy trên web và Chrome Manifest V3. Rủi ro thấp vẫn cần xác minh qua kênh chính thức.
 
-## Quickstart
+## Chạy local
+
+Cần Docker Compose, uv, Python 3.12, OpenSSL và dung lượng cho model. Lệnh export hiện dùng PyTorch CPU wheel cho Linux x86-64. Lần đầu cần tải model từ Hugging Face và dependency từ PyPI/PyTorch.
 
 ```bash
-./deploy.sh export-models             # One-time: export pretrained SigLIP 2 + GLiClass Multilang ONNX
-GATEWAY_SECRET=dev-secret ./deploy.sh # Run inference (:8090) + gateway (:8080) + backend (:8081)
-./deploy.sh docker                    # Or build & run full stack via Docker Compose
-./deploy.sh down                      # Stop Docker Compose stack
-./deploy.sh test                      # Run all Go + Python checks
+bash deploy.sh export-models
+export GATEWAY_SECRET="$(openssl rand -hex 32)"
+docker compose config --quiet
+docker compose up --build --wait
 ```
-Load extension: `chrome://extensions` -> **Developer mode** -> **Load unpacked** -> select `chrome-ext/` -> log in 
 
-## Mock Account
-Register account, or used pre-fixed:
-| USER | PASSWORD |
-| -------- | -------- | 
-| admin    | admin123 |
+Mở `http://127.0.0.1:8081/`. Dán tin hoặc chọn ảnh PNG/JPEG/WebP, cắt vùng cần kiểm tra nếu cần rồi xác nhận gửi. Kết quả cho biết mức rủi ro, bằng chứng khi đủ và bước xác minh. Với ảnh không đọc được, trạng thái có thể là chưa đủ bằng chứng. Chế độ fixture dành cho kiểm thử và được gắn nhãn trong kết quả.
 
-## API & Env
-### APIs
-| API | PORT | Requests |
-| --- | --- | --- |
-| Backend | 8081 | `GET /healthz`, `POST /v1/auth/{register,login,logout}`, `GET /v1/auth/me`, `GET /v1/gateway`, superuser `GET/POST /v1/admin/gateways`, `DELETE /v1/admin/gateways/{id}`, `GET /v1/admin/alerts`. |
-| Gateway | 8080 | `GET /healthz`, `POST /v1/analyze` (`multipart/form-data`: `image` + `metadata`). |
+Cài extension tại `chrome://extensions` bằng **Developer mode → Load unpacked → chrome-ext/**. Ghim ScamLens VN và mở từ thanh công cụ trên tab HTTP(S). Bấm **Chụp tab hiện tại**, xem ảnh và cắt bỏ nội dung riêng tư trước khi gửi. Có thể dùng tệp hoặc văn bản mà không chụp tab. Chế độ chặn để xác minh phải bật theo tab. Khi thao tác bị dừng, bạn quyết định gửi nhãn thao tác và tự thực hiện lại nếu muốn tiếp tục. Điều hướng toàn trang xóa chế độ đã bật.
 
-### Environment variables
-| Variable | Value | Default |
-| --- | --- | --- |
-| `GATEWAY_SECRET` | \<your-local-secrete\> | \<none\> (HMAC auth off) |
-| `DEVICE` | `auto`\|`cuda`\|`cpu` | `auto` | `auto` |
-| `OCR_BACKEND` | `rapidocr`\|`fixture` | `rapidocr` (`fixture` in deploy.sh when models missing) |
-| `SUPERUSER_USERNAME` | \<username\> | "admin" |
-| `SUPERUSER_PASSWORD` | \<password\> | "admin123" |
-| `LOCAL_GATEWAY_URL` | \<gateway-url\> | http://localhost:8080 |
-| `SUPERUSER_WEBHOOK_URL` | \<webhook-url\> | \<none\> disabled |
+## Vận hành
+
+- Go control plane phục vụ web và API tại 8081. Go Vision Gateway tại 8080 và Python sidecar tại 8090 chỉ truy cập được trong mạng Compose. HMAC dùng chung ở hai dịch vụ Go. DuckDB lưu tài khoản và cấu hình cổng trong volume.
+- Bản local dùng CPU. Model nằm trong `vision-api/models-siglip2/` và được mount chỉ đọc. Model ID và revision ở `vision-api/inference/model_bundle.py`. Export CPU yêu cầu Python 3.12 trên Linux x86-64. ONNX Runtime chạy SigLIP 2 cho ảnh và GLiClass multilingual cho văn bản, Tesseract với bộ dữ liệu tiếng Việt và tiếng Anh đã ghim lấy chữ từ ảnh trong Compose. Chạy trực tiếp ngoài Docker vẫn hỗ trợ RapidOCR. Đầu GLiClass được tinh chỉnh trên ví dụ của dự án. SigLIP 2 đối chiếu ảnh với nguyên mẫu lớp. Bundle FP32 có manifest kiểm tra revision và checksum khi khởi động. Chỉ số rủi ro là điểm heuristic.
+- Để triển khai, đặt reverse proxy HTTPS trước cổng loopback 8081, bật giới hạn lưu lượng và kích thước request, cấp secret ngẫu nhiên từ kho secrets, kiểm tra health và chạy lại các ca synthetic. Giữ gateway và sidecar trong mạng riêng. Đặt `EXTENSION_ORIGIN` thành origin HTTPS mà người dùng truy cập, không kèm đường dẫn. Mở lại Compose rồi tải `/downloads/extension.zip` để nhận đúng origin và quyền host giới hạn theo cấu hình. Bản local mặc định trỏ đến `http://127.0.0.1:8081`.
+- Có thể dùng biến `MODELS_DIR` để trỏ Compose đến một bundle đã export riêng. Dừng bằng `docker compose down`. Để rollback, giữ image tag/digest của lần triển khai trước, thư mục model cũ và backup DuckDB. Khôi phục theo cùng revision và kiểm tra health, phân tích text và ảnh.
+- [Hợp đồng API](ai_artifacts/docs/api-contracts.md), [đánh giá](evaluation/README.md), [báo cáo tích hợp](ai_artifacts/docs/mvp-integration-report.md).
+
+## Kiểm tra
+
+Dùng Go 1.26, Python 3.12 và Node.js.
+
+```bash
+uv sync --locked --group test
+uv run --locked python -m scripts.check_contracts
+uv run --locked python -m scripts.check_docs
+uv run --locked pytest
+uv sync --project vision-api/inference --locked --group dev
+bash deploy.sh test
+docker compose config --quiet
+for file in chrome-ext/*.js; do node --check "$file"; done
+git diff --check
+```
+
+Với stack Compose đang chạy, có thể kiểm tra Chromium bằng Playwright trong thư mục tạm của dự án.
+
+```bash
+npm install --prefix tmp/browser playwright
+PLAYWRIGHT_BROWSERS_PATH="$PWD/tmp/browser/chromium" tmp/browser/node_modules/.bin/playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/tmp/browser/chromium" PLAYWRIGHT_MODULE="$PWD/tmp/browser/node_modules/playwright" node tests/browser/smoke.cjs
+```
+
+## Nguồn và quyền sử dụng
+
+- Model tải ở hai revision ghim trong bundle. Các tệp ONNX được export local. Model và dữ liệu huấn luyện có nguồn và điều khoản ở tài liệu của nhà phát hành. [GLiClass](https://huggingface.co/knowledgator/gliclass-multilang-mini) · [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224)
+- Tesseract và dữ liệu ngôn ngữ 4.1.0 dùng Apache-2.0. RapidOCR là lựa chọn chạy trực tiếp. Phiên bản dependency Go và Python nằm trong các manifest và lockfile. [Tesseract](https://github.com/tesseract-ocr/tesseract) · [Language packs](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0) · [RapidOCR](https://github.com/RapidAI/RapidOCR)
+- Bản tích hợp kế thừa prototype A00, schema B00 và stack Go/ONNX đã merge. Codex hỗ trợ triển khai, kiểm thử và tạo ca tổng hợp. Dữ liệu đánh giá và ảnh mẫu được tạo cho dự án, với nhãn tổng hợp do AI tạo. Ứng dụng không gửi yêu cầu phân tích đến nhà cung cấp AI bên ngoài.

@@ -1,13 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "AntiScam Protection (MVP)",
-  "version": "0.1.0",
-  "description": "Real-time human-centered anti-scam vision & OCR protection on active focused tabs.",
-  "permissions": ["activeTab", "tabs", "storage", "sidePanel"],
-  "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "AntiScam Protection" },
-  "side_panel": { "default_path": "popup.html" },
-  "options_ui": { "page": "popup.html", "open_in_tab": true },
-  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_idle" }]
+  "name": "ScamLens VN",
+  "version": "0.2.0",
+  "description": "Kiểm tra nội dung bạn chọn trước khi chuyển tiền hoặc chia sẻ thông tin.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "ScamLens VN", "default_popup": "scan.html"}
 }

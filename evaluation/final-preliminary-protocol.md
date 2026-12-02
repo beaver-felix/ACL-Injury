@@ -1,0 +1,7 @@
+# Final preliminary benchmark protocol
+
+Member B's synthetic-label authorization applies to this second fresh set. Follow the [original preliminary criteria and targets](preliminary-protocol.md). The 18 AI-labeled cases contain 9 risky, 6 benign and 3 ambiguous cases, covering text-only, image-only and mixed inputs. The CSV and 11 images were frozen before inference. The similarity check compared against 376 prior training, evaluation and companion strings. A near-duplicate status sentence was rewritten before freezing. Independent human annotation remains pending.
+
+The model bundle, lexical baseline and gateway thresholds are unchanged. Only the sidecar's narrowly scoped, grounded credential-handover cue and short generic-status abstention changed. These were developed against d04, d11 and d12 from the dev split. In the dev rerun, 6 of 6 risky cases and 4 of 4 benign cases were classified correctly, and both ambiguous cases returned UNKNOWN. The earlier preliminary result remains a separate observation and the earlier cases cannot be used as a new holdout.
+
+Use inference image `sha256:85820ff8ec28abbca4bebb3416d22833b6681ab2eeda77bc00dfb2e4071c56f5`. Verify the two candidate hash manifests and start the CPU Compose stack. Run each case once with a new session. Use fixed fixtures from `evaluation/fixtures/final-preliminary`. Both model execution and rule-assisted scoring remain part of the evaluated pipeline. The lexical baseline sees the known transcripts and the companion text.

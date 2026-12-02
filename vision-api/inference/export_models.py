@@ -23,10 +23,17 @@ from PIL import Image, ImageDraw
 from tokenizers.processors import TemplateProcessing
 from transformers import AutoModel, AutoProcessor, AutoTokenizer
 
+from model_bundle import (
+    BUNDLE_MANIFEST,
+    TEXT_MODEL_ID,
+    TEXT_REVISION,
+    VISION_MODEL_ID,
+    VISION_REVISION,
+    write_bundle_manifest,
+)
+
 ort.set_default_logger_severity(3)
 
-TEXT_MODEL_ID = "knowledgator/gliclass-multilang-mini"
-VISION_MODEL_ID = "google/siglip2-base-patch16-224"
 CLASSES = ("benign", "social_engineering", "scam_email", "scam_ad", "scam_video")
 
 # Compact semantic rubric baked into the GLiClass ONNX prefix (~55 tokens total).
@@ -745,8 +752,8 @@ def _convert_onnx_fp16(fp32_path: Path, out_path: Path) -> None:
 
 def export_text_model(output_dir: Path, use_fp16: bool) -> None:
     print(f"Loading GLiClass Multilang backbone: {TEXT_MODEL_ID}")
-    tokenizer = AutoTokenizer.from_pretrained(TEXT_MODEL_ID)
-    gl_model = GLiClassModel.from_pretrained(TEXT_MODEL_ID).float().eval()
+    tokenizer = AutoTokenizer.from_pretrained(TEXT_MODEL_ID, revision=TEXT_REVISION)
+    gl_model = GLiClassModel.from_pretrained(TEXT_MODEL_ID, revision=TEXT_REVISION, use_safetensors=True).float().eval()
     gl_inner = gl_model.model
 
     prefix_ids, span_weights = _build_gliclass_prefix(
@@ -918,8 +925,8 @@ def _make_synthetic_vision_checks() -> list[tuple[str, np.ndarray]]:
 @torch.no_grad()
 def export_vision_model(output_dir: Path, use_fp16: bool) -> None:
     print(f"Loading SigLIP 2 vision backbone: {VISION_MODEL_ID}")
-    processor = AutoProcessor.from_pretrained(VISION_MODEL_ID)
-    siglip = AutoModel.from_pretrained(VISION_MODEL_ID, attn_implementation="eager").float().eval()
+    processor = AutoProcessor.from_pretrained(VISION_MODEL_ID, revision=VISION_REVISION)
+    siglip = AutoModel.from_pretrained(VISION_MODEL_ID, revision=VISION_REVISION, use_safetensors=True, attn_implementation="eager").float().eval()
 
     flat_protos = [p for cl in VISION_PROTOTYPES for p in cl]
     text_inputs = processor(
@@ -968,13 +975,15 @@ def export_vision_model(output_dir: Path, use_fp16: bool) -> None:
 def main() -> int:
     p = argparse.ArgumentParser(description="Export calibrated SigLIP 2 Vision + GLiClass Multilang Text ONNX models")
     p.add_argument("--output-dir", type=Path, default=Path("models"))
-    p.add_argument("--fp32", action="store_true", help="Keep FP32 ONNX weights instead of mixed FP16")
+    p.add_argument("--fp16", action="store_true", help="Export mixed FP16 for separately verified accelerators")
     args = p.parse_args()
     out = args.output_dir
     out.mkdir(parents=True, exist_ok=True)
-    use_fp16 = not args.fp32
+    use_fp16 = args.fp16
+    (out / BUNDLE_MANIFEST).unlink(missing_ok=True)
     export_text_model(out, use_fp16=use_fp16)
     export_vision_model(out, use_fp16=use_fp16)
+    write_bundle_manifest(out, precision="fp16" if use_fp16 else "fp32")
     print(f"All pretrained ONNX models ready in {out}")
     return 0
 

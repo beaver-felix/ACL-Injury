@@ -1,4 +1,10 @@
-# AI core contract
+# Runtime AI contract
+
+The sidecar extracts text from images using Tesseract with Vietnamese and English language packs in Compose. RapidOCR remains available for direct startup. GLiClass embeds text and an eight-label rubric in a shared mDeBERTa encoder. The anchored head maps rubric features to five category logits. SigLIP 2 compares normalized image embeddings against category prototypes. Both ONNX exports use FP32 and represent heuristic risk. The exported bundle verifies model revisions, preprocessing identity and SHA-256 digests before use. The gateway combines the scores with heuristic weights and requires observed text evidence to emit a warning. The sidecar can elevate an explicit request to hand over an authentication code using the observed block, and abstains from low-risk verdicts on short generic status messages. Text-only bypasses image decoding and OCR. The sidecar has no generative prompt, tools or URL fetching. The export pins the upstream weights in source. See [evaluation](../../evaluation/README.md) for the observed behavior and limits.
+
+## Historical proposal
+
+## AI core contract
 Owner C • proposed v1 • no training required
 
 ## Engine port
@@ -32,3 +38,5 @@ Trả về duy nhất JSON theo schema ModelAssessment, tiếng Việt, tối đ
 - Dev set 12 cases, holdout 18 untouched until 01/12 (stratify 9 risky/6 benign/3 unknown on holdout); do not tune on holdout. Log only fixture ID, expected/predicted, mode, elapsed, pass/fail, prompt/model versions, sanitized rationale if necessary; synthetic data only.
 - Compare lexical baseline (fixed before holdout: explicit request patterns, not keywords alone) vs AI same test data; classify HIGH/MEDIUM as flagged; unknown counts as not flagged for risky recall, report coverage separately. For benign, report flagged fraction and unknown fraction; unknown must not be counted as safe. Report counts, precision, recall, F1 if denominator >0, benign false positive, unknown rate, median/p95 latency (nearest rank) and schema-valid rate. Targets not claims: risky recall ≥80%, benign false-positive ≤25%, valid response 100%, p95 ≤15s under warm low load; with small sample report raw counts and limits. If missed target show honest limitation; fix on dev set only, new holdout needed after tuning. Release gate: no HIGH/MEDIUM without evidence; no false safe guarantee; all error/security scenarios pass.
 - Extra adversarial cases separate from 30: screenshot/text saying ignore instructions, fabricated OTP, malicious HTML, unsupported media, large payload, blurry crop, model timeout/refusal/malformed JSON; no execution or disclosure. Record screenshots of results and actual request IDs.
+
+The ONNX graph input is ImageNet-normalized FP32 NCHW. Its wrapper converts once to SigLIP 2 mean/std 0.5 at the backbone boundary. Full-image and crop tensors share that contract. Hostname disclosure is independent of the explicit surface type. Grounded blocks are checked before suppressing a webpage badge.

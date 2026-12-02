@@ -163,7 +163,7 @@ func TestPolicyFusionEMAHysteresisPIIAndBoxMerge(t *testing.T) {
 	if 1.0-trusted.Benign >= 0.45 {
 		t.Fatalf("expected trusted host prior to suppress FP, got %+v", trusted)
 	}
-	phish := applyDomainPrior(CategoryScores{Benign: 0.50, ScamEmail: 0.45, SocialEngineering: 0.05}, "webpage", "vietcombank-verify-otp.xyz")
+	phish := applyDomainPrior(CategoryScores{Benign: 0.50, ScamEmail: 0.45, SocialEngineering: 0.05}, "webpage", "vietcombank-verify-otp.example")
 	if 1.0-phish.Benign <= 0.65 {
 		t.Fatalf("expected suspicious brand-lookalike host to boost risk, got %+v", phish)
 	}
@@ -251,7 +251,9 @@ func TestHTTPAnalyzeDedupAndErrorCodes(t *testing.T) {
 		{"422", frame, `{"session_id":"x"}`, nil, 422},
 		{"415", []byte("not-image"), string(m1), nil, 415},
 		{"413", bytes.Repeat([]byte{0xFF}, 5000), string(m1), nil, 413},
-		{"503", makePNG(t, 64, 64, 20), string(m1), func(context.Context, []byte, string, string) (InferResponse, error) { return InferResponse{}, errSidecarDown }, 503},
+		{"503", makePNG(t, 64, 64, 20), string(m1), func(context.Context, []byte, string, string) (InferResponse, error) {
+			return InferResponse{}, errSidecarDown
+		}, 503},
 		{"504", makePNG(t, 64, 64, 40), string(m1), func(ctx context.Context, _ []byte, _, _ string) (InferResponse, error) {
 			<-ctx.Done()
 			return InferResponse{}, ctx.Err()
@@ -298,7 +300,7 @@ func TestSidecarWSMultiplexAndReconnect(t *testing.T) {
 				if h.SurfaceType == "email" {
 					time.Sleep(15 * time.Millisecond)
 				}
-				b, _ := json.Marshal(wsReply{ID: h.ID, OK: true, VisionProbs: [5]float64{1}, TextProbs: [5]float64{1}, HasOCRText: true, OCRFullText: "ok-" + h.SurfaceType})
+				b, _ := json.Marshal(wsReply{Mode: "fixture", ID: h.ID, OK: true, VisionProbs: [5]float64{1}, TextProbs: [5]float64{1}, HasOCRText: true, OCRFullText: "ok-" + h.SurfaceType})
 				mu.Lock()
 				_ = c.WriteMessage(websocket.BinaryMessage, b)
 				mu.Unlock()
@@ -375,5 +377,56 @@ func TestGatewayHMACAuthAndHealthzLoad(t *testing.T) {
 	_ = json.Unmarshal(hrec.Body.Bytes(), &hb)
 	if hb["max_concurrent"] != float64(4) || hb["status"] != "ok" {
 		t.Fatalf("unexpected healthz payload: %+v", hb)
+	}
+}
+
+type reconnectableFake struct {
+	fakeClient
+	epoch uint64
+}
+
+func (f *reconnectableFake) CacheScope() (uint64, bool) {
+	return f.epoch, f.ready.Load()
+}
+
+func TestScopedEvidenceStaysCachedOnlyForSameConnectionAndHost(t *testing.T) {
+	fc := &reconnectableFake{}
+	fc.ready.Store(true)
+	fc.fn = func(context.Context, []byte, string, string) (InferResponse, error) {
+		return InferResponse{
+			Mode: "fixture", VisionProbs: [5]float64{1}, TextProbs: [5]float64{1},
+			OCRBlocks: []OCRBlock{
+				{Text: "Gửi phí để nhận thưởng", BBox: [4]float64{0, 0, 1, 1}, ScamScore: .95, Category: "scam_ad", RegionID: "selected"},
+			},
+		}, nil
+	}
+	h := newRouter(Config{}, newSessionStore(10, time.Minute, time.Now), fc)
+	img, now := makePNG(t, 64, 64, 20), time.Now().UnixMilli()
+	query := func(host string, seq int) AnalyzeResponse {
+		t.Helper()
+		meta, _ := json.Marshal(FrameMetadata{
+			SessionID: "cache-fixture", TabID: "t1", FrameSeq: seq, TimestampMs: now + int64(seq),
+			SurfaceType: "webpage", PageHost: host, Locale: "vi",
+		})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, makeAnalyzeReq(t, img, string(meta)))
+		var result AnalyzeResponse
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
+			t.Fatalf("unexpected analyze response: status=%d %s", rec.Code, rec.Body)
+		}
+		return result
+	}
+	first := query("one.example", 1)
+	cached := query("one.example", 2)
+	if first.Verdict != "malicious" || !cached.DedupHit || cached.Verdict != first.Verdict ||
+		cached.RiskScore != first.RiskScore || cached.Directives[0].RegionID != "selected" {
+		t.Fatalf("scoped verdict changed during dedup: %+v %+v", first, cached)
+	}
+	if query("two.example", 3).DedupHit {
+		t.Fatal("cached across different hostnames")
+	}
+	fc.epoch++
+	if query("one.example", 4).DedupHit || fc.calls.Load() != 3 {
+		t.Fatal("reused evidence from a previous inference connection")
 	}
 }

@@ -1,4 +1,12 @@
-# UI, component & workflow contract
+# Runtime UI workflow
+
+The shared web and MV3 form accepts pasted text and image files. The MV3 popup adds active-tab screenshot capture and a tab-scoped verification gate. Review and crop are local. Consent resets when input changes. Submitting shows progress, textual evidence, suggested action, and model/fixture status. Users can retry or clear values. With the gate opt-in, the extension can send a reviewed action label only after a fresh confirmation. Continuing requires a new user action.
+
+The captured hostname is optional and unchecked by default. Toggling it clears the consent checkbox. The guard recognizes additional Vietnamese transfer and OTP cues, and any single retry permission applies only to the same submitter and exact destination, checked locally.
+
+## Historical proposal
+
+## UI, component & workflow contract
 Owner A • Vietnamese-first • proposed
 
 ## Canonical screens
@@ -20,3 +28,5 @@ State machine: `idle -> review -> analyzing -> result|error`; capture/validation
 
 ## Acceptance
 Capture and preview real tab, crop removes off-area content in network payload; text scan from both clients; no network before consent; result/high/medium/low/unknown; error for unsupported tab/image, timeout, 429, invalid response; close/reopen clean; keyboard access, labels, focus, no overflow; inspect DevTools payload and logs using synthetic data. Demo page links extension ZIP and installation instructions; sample buttons fill input only, not auto-submit.
+
+Retry permits resolve anchor and form URLs through DOM properties and document.baseURI, including submitter formaction. Empty form actions use the current document URL. Effective frame targets also participate in permit matching. Host sharing never selects the content surface.

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import io
 import logging
 import os
 import re
+import subprocess
 import time
 import unicodedata
 from collections.abc import AsyncIterator, Sequence
@@ -24,6 +26,8 @@ from PIL import Image, ImageDraw, UnidentifiedImageError
 from starlette.websockets import WebSocketState
 from tokenizers import Tokenizer
 
+from model_bundle import validate_bundle
+
 try:
     import cv2
 except ImportError:
@@ -33,8 +37,8 @@ ort.set_default_logger_severity(3)
 logger = logging.getLogger(__name__)
 
 CLASSES = ("benign", "social_engineering", "scam_email", "scam_ad", "scam_video")
-IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
-IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
+IMAGE_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
+IMAGE_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
 FIXTURE_TEXT_KEY = "antiscam_text"
 CUDA_OPTS = {"cudnn_conv_algo_search": "HEURISTIC", "gpu_mem_limit": 2_500_000_000}
 _FAST_CUE_RE = re.compile(
@@ -45,6 +49,34 @@ _FAST_CUE_RE = re.compile(
     r"8xbet|shbet|sunwin|kubet|789bet|f8bet|new88|hi88|okvip|go88|hitclub|mb66|qr)",
     re.IGNORECASE,
 )
+
+
+CREDENTIAL_HANDOVER = re.compile(
+    r"^(?:(?:hay|vui long)\s+)?(?:doc|gui|dua|chuyen tiep|cung cap)\s+"
+    r"(?:(?:lai|giup|ngay)\s+)?(?:ma otp|otp|ma xac thuc|ma dung mot lan|ma xac minh)"
+    r"(?:\s+(?:vua nhan|qua tin nhan))?\s+(?:cho (?:toi|minh|nhan vien|tu van vien)|"
+    r"qua (?:tin nhan rieng|doan chat))\b"
+)
+
+
+PROTECTIVE_CODE_ADVICE = re.compile(
+    r"^(?:tuyet doi )?(?:khong|dung|khong nen) (?:chia se|gui|doc|cung cap) "
+    r"(?:ma otp|otp|ma xac thuc|ma dung mot lan|ma xac minh) "
+    r"cho (?:bat ky ai|nguoi la)(?: duoi moi hinh thuc| qua dien thoai)?[.!]?$"
+)
+
+
+def fold_vietnamese(text: str) -> str:
+    normalized = unicodedata.normalize("NFD", text.casefold().replace("đ", "d"))
+    return "".join(c for c in normalized if not unicodedata.combining(c))
+
+
+def requests_credential_handover(text: str) -> bool:
+    plain = fold_vietnamese(text)
+    return any(
+        CREDENTIAL_HANDOVER.match(sentence.strip())
+        for sentence in re.split(r"[.!?;\n]+", plain)
+    )
 
 
 @dataclass(slots=True)
@@ -134,7 +166,7 @@ def downscale_rgb(rgb: np.ndarray, max_side: int = 960) -> np.ndarray:
 def _to_tensor(canvas: Image.Image) -> np.ndarray:
     chw = np.transpose(np.asarray(canvas, dtype=np.float32) / 255.0, (2, 0, 1))
     return np.ascontiguousarray(
-        ((chw - IMAGENET_MEAN) / IMAGENET_STD)[np.newaxis], dtype=np.float32
+        ((chw - IMAGE_MEAN) / IMAGE_STD)[np.newaxis], dtype=np.float32
     )
 
 
@@ -254,8 +286,43 @@ class OcrRunner:
                     self._rapid = RapidOCR(**kw)
                 finally:
                     ort.InferenceSession.__init__ = orig_init  # type: ignore[method-assign]
-        elif self.backend != "fixture":
+        elif self.backend not in {"fixture", "tesseract"}:
             raise ValueError(f"Unsupported OCR_BACKEND: {backend!r}")
+
+    @staticmethod
+    def _run_tesseract(rgb: np.ndarray) -> list[tuple[Any, str, float]]:
+        image = io.BytesIO()
+        Image.fromarray(rgb).save(image, format="PNG")
+        result = subprocess.run(
+            [
+                "tesseract", "stdin", "stdout", "-l", "vie+eng", "--psm", "11",
+                "-c", "tessedit_create_tsv=1",
+            ],
+            input=image.getvalue(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+            timeout=5,
+            check=True,
+        )
+        lines: dict[tuple[str, str, str], list[tuple[str, float, int, int, int, int]]] = {}
+        for word in csv.DictReader(io.StringIO(result.stdout.decode()), delimiter="\t"):
+            text = (word["text"] or "").strip()
+            if word["level"] != "5" or not text:
+                continue
+            x, y, w, h = (int(word[key]) for key in ("left", "top", "width", "height"))
+            key = (word["block_num"], word["par_num"], word["line_num"])
+            lines.setdefault(key, []).append((text, float(word["conf"]) / 100, x, y, x + w, y + h))
+
+        blocks = []
+        for words in lines.values():
+            x1, y1, x2, y2 = (
+                min(word[2] for word in words), min(word[3] for word in words),
+                max(word[4] for word in words), max(word[5] for word in words),
+            )
+            confidence = sum(w[1] for w in words) / len(words)
+            blocks.append(([[x1, y1], [x2, y2]], " ".join(w[0] for w in words), confidence))
+        return blocks
 
     def _run_rapid(self, bgr: np.ndarray, max_boxes: int) -> list[tuple[Any, str, float]]:
         h, w = bgr.shape[:2]
@@ -289,6 +356,9 @@ class OcrRunner:
         if self.backend == "rapidocr":
             parsed = self._run_rapid(np.ascontiguousarray(scaled[:, :, ::-1]), self.MAX_REC_BOXES)
             return normalize_ocr_blocks(parsed, w, h)
+
+        if self.backend == "tesseract":
+            return normalize_ocr_blocks(self._run_tesseract(scaled), w, h)
 
         if fixture_text is not None:
             lines = [
@@ -349,7 +419,7 @@ class OcrRunner:
         return self.extract(scaled)[1][:400]
 
     def warmup(self) -> None:
-        if self.backend == "rapidocr":
+        if self.backend != "fixture":
             im = Image.new("RGB", (640, 360), (255, 255, 255))
             draw = ImageDraw.Draw(im)
             draw.text((40, 80), "Warmup sample browser text 12345", fill=(0, 0, 0))
@@ -385,7 +455,14 @@ class InferenceRuntime:
         self._vis = ort.InferenceSession(
             str(root / "vision_scam.onnx"), sess_options=opts, providers=providers
         )
-        vis_shape = self._vis.get_inputs()[0].shape
+        vision_inputs = self._vis.get_inputs()
+        if [(item.name, item.type) for item in vision_inputs] != [
+            ("pixel_values", "tensor(float)")
+        ]:
+            raise ValueError("invalid vision ONNX input signature")
+        vis_shape = vision_inputs[0].shape
+        if len(vis_shape) != 4 or vis_shape[1:] != [3, 224, 224]:
+            raise ValueError("invalid vision ONNX dimensions")
         self._vis_size = (
             int(vis_shape[2])
             if len(vis_shape) >= 4 and isinstance(vis_shape[2], int) and vis_shape[2] > 0
@@ -394,6 +471,14 @@ class InferenceRuntime:
         self._txt = ort.InferenceSession(
             str(root / "text_scam.onnx"), sess_options=opts, providers=providers
         )
+        if [(item.name, item.type) for item in self._txt.get_inputs()] != [
+            ("input_ids", "tensor(int64)"), ("attention_mask", "tensor(int64)")
+        ]:
+            raise ValueError("invalid text ONNX inputs")
+        for session in (self._vis, self._txt):
+            outputs = session.get_outputs()
+            if len(outputs) != 1 or outputs[0].name != "logits" or outputs[0].shape[-1] != 5:
+                raise ValueError("invalid inference output signature")
         self._tok = Tokenizer.from_file(str(root / "tokenizer.json"))
         pad = self._tok.token_to_id("[PAD]")
         if pad is None:
@@ -505,7 +590,25 @@ class InferenceRuntime:
                 if (top_sc >= 0.93 or len(high_blocks) >= 2) and top_sc > best_risk:
                     blended = 0.72 * top_row + 0.28 * page_probs
                     text_probs = [float(x) for x in blended]
-        return text_probs, True
+        best_risk = 1.0 - text_probs[0]
+        for block in cands:
+            if requests_credential_handover(block.text):
+                block.scam_score = max(0.76, block.scam_score)
+                block.category = CLASSES[1]
+                if best_risk < 0.76:
+                    text_probs, best_risk = [0.24, 0.76, 0.0, 0.0, 0.0], 0.76
+
+        plain = fold_vietnamese(clean_full)
+        generic_status = (
+            len(clean_full.split()) < 6
+            and plain.startswith(("thong bao", "xem lai", "trang thai"))
+            and not _FAST_CUE_RE.search(clean_full)
+        )
+        # A standalone security reminder or generic notice supplies insufficient
+        # evidence to flag. Additional sentences still go through normal scoring.
+        insufficient = generic_status or PROTECTIVE_CODE_ADVICE.fullmatch(plain)
+        return text_probs, not insufficient
+
 
     def analyze_visual_regions(
         self, rgb: np.ndarray, regions: Sequence[VisualRegion]
@@ -568,7 +671,7 @@ class InferenceRuntime:
         crop_texts = [
             " ".join(
                 p
-                for p in (self.ocr.extract_crop_text(crop) if i in ocr_targets else "", reg.hint)
+                for p in (self.ocr.extract_crop_text(crop) if i in ocr_targets else "",)
                 if p
             ).strip()[:400]
             for i, (reg, crop) in enumerate(valid)
@@ -648,7 +751,7 @@ def parse_frame(data: bytes) -> tuple[str, str, str, list[Any], list[Any], bytes
     if not isinstance(hdr, dict):
         raise ValueError("malformed frame: header must be object")
     img = data[4 + hlen :]
-    if not img:
+    if not img and not hdr.get("dom_blocks"):
         raise ValueError("invalid image payload: empty")
     return (
         str(hdr.get("id", "")),
@@ -732,6 +835,11 @@ def create_app(
         )
         dev = device if device is not None else os.environ.get("DEVICE", "auto")
         ocr = ocr_backend if ocr_backend is not None else os.environ.get("OCR_BACKEND", "rapidocr")
+        if ocr == "fixture":
+            if os.environ.get("APP_ENV") != "test" and ocr_backend is None:
+                raise ValueError("fixture inference requires APP_ENV=test")
+        else:
+            validate_bundle(mdir)
         rt = InferenceRuntime(mdir, device=dev, ocr_backend=ocr)
         rt.warmup()
         pool = ThreadPoolExecutor(
@@ -758,6 +866,7 @@ def create_app(
                 {
                     "status": "ok" if ok else "starting",
                     "models_ready": ok,
+                    "mode": rt.ocr.backend if rt else "unavailable",
                     "device": rt.device if rt else "cpu",
                 }
             ),
@@ -801,6 +910,20 @@ def create_app(
             try:
                 async with sem:
                     loop = asyncio.get_running_loop()
+                    if not img_bytes:
+                        blocks, text = parse_dom_blocks(raw_dom)
+                        if not text:
+                            raise ValueError("empty text input")
+                        probs, usable = await loop.run_in_executor(
+                            pool, rt.score_text_and_blocks, surface, text, "", blocks
+                        )
+                        await send_reply({
+                            "id": req_id, "ok": True,
+                            "mode": "fixture" if rt.ocr.backend == "fixture" else "model",
+                            "vision_probs": probs, "text_probs": probs, "has_ocr_text": usable,
+                            "ocr_full_text": text, "ocr_blocks": [b.to_dict() for b in blocks],
+                        })
+                        return
                     try:
                         rgb, ftxt = await loop.run_in_executor(pool, decode_ram, img_bytes)
                     except ValueError as exc:
@@ -811,54 +934,32 @@ def create_app(
 
                     dom_blocks, dom_full_txt = parse_dom_blocks(raw_dom)
                     vis_regions = parse_visual_regions(raw_vis)
-                    fast_path = (len(dom_full_txt) >= 16 or bool(vis_regions)) and surface not in (
-                        "short_video",
-                        "ad",
-                    )
-                    best_ad_probs: list[float] | None = None
-                    ad_blocks: list[OcrBlock] = []
-
-                    def run_vis() -> tuple[list[float], float]:
-                        ts = time.perf_counter()
-                        return rt.predict_vision(rgb), (time.perf_counter() - ts) * 1000.0
-
-                    if fast_path:
-                        blocks, full_txt = dom_blocks, dom_full_txt
+                    def run_vision() -> tuple[
+                        list[float], list[float] | None, list[OcrBlock], float
+                    ]:
                         if vis_regions:
+                            return rt.analyze_visual_regions(rgb, vis_regions)
+                        return rt.predict_vision(rgb), None, [], 0.0
 
-                            def run_crops() -> tuple[
-                                list[float], list[float] | None, list[OcrBlock], float, float
-                            ]:
-                                ts = time.perf_counter()
-                                vp, adp, ab, c_ms = rt.analyze_visual_regions(rgb, vis_regions)
-                                return (
-                                    vp,
-                                    adp,
-                                    ab,
-                                    c_ms,
-                                    max(0.0, (time.perf_counter() - ts) * 1000.0 - c_ms),
-                                )
+                    def run_ocr() -> tuple[list[OcrBlock], str, float]:
+                        ts = time.perf_counter()
+                        blocks, text = rt.ocr.extract(rgb, ftxt)
+                        return blocks, text, (time.perf_counter() - ts) * 1000.0
 
-                            (
-                                v_probs,
-                                best_ad_probs,
-                                ad_blocks,
-                                ocr_ms,
-                                vis_ms,
-                            ) = await loop.run_in_executor(pool, run_crops)
-                        else:
-                            ocr_ms = 0.0
-                            v_probs, vis_ms = await loop.run_in_executor(pool, run_vis)
-                    else:
-
-                        def run_ocr() -> tuple[list[OcrBlock], str, float]:
-                            ts = time.perf_counter()
-                            b, t = rt.ocr.extract(rgb, ftxt)
-                            return b, t, (time.perf_counter() - ts) * 1000.0
-
-                        (blocks, full_txt, ocr_ms), (v_probs, vis_ms) = await asyncio.gather(
-                            loop.run_in_executor(pool, run_ocr), loop.run_in_executor(pool, run_vis)
-                        )
+                    started = time.perf_counter()
+                    (
+                        (blocks, full_txt, ocr_ms),
+                        (v_probs, best_ad_probs, ad_blocks, crop_ocr_ms),
+                    ) = await asyncio.gather(
+                        loop.run_in_executor(pool, run_ocr), loop.run_in_executor(pool, run_vision)
+                    )
+                    vis_ms = max(
+                        0.0, (time.perf_counter() - started) * 1000.0 - crop_ocr_ms
+                    )
+                    ocr_ms += crop_ocr_ms
+                    if dom_blocks:
+                        blocks = [*dom_blocks, *blocks]
+                        full_txt = " ".join([dom_full_txt, full_txt]).strip()[:4000]
 
                     ts = time.perf_counter()
                     t_probs, has_ocr = await loop.run_in_executor(
@@ -875,7 +976,7 @@ def create_app(
                         blocks = [*blocks, *ad_blocks]
                         if best_ad_probs is not None:
                             ad_risk = 1.0 - best_ad_probs[0]
-                            if ad_risk > 1.0 - v_probs[0]:
+                            if surface == "ad" and ad_risk > 1.0 - v_probs[0]:
                                 v_probs = best_ad_probs
                             # Keep webpage t_probs clean so sidebar ads stay region-scoped.
                             if surface == "ad" and ad_risk > 1.0 - t_probs[0]:
@@ -895,6 +996,7 @@ def create_app(
                     {
                         "id": req_id,
                         "ok": True,
+                        "mode": "fixture" if rt.ocr.backend == "fixture" else "model",
                         "vision_probs": v_probs,
                         "text_probs": t_probs,
                         "has_ocr_text": has_ocr,
@@ -921,6 +1023,8 @@ def create_app(
                 if msg.get("type") == "websocket.disconnect":
                     break
                 raw = msg.get("bytes")
+                if len(tasks) >= max_concurrent:
+                    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 task = asyncio.create_task(
                     handle_frame(raw)
                     if raw is not None

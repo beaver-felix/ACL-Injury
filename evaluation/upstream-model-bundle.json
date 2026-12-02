@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "precision": "fp32",
+  "sha256": {
+    "text_scam.onnx": "aaf37047ed55d8813c8793bae3c604113b05dcdefa3b3c1efeae6f2ada14c7ed",
+    "tokenizer.json": "e838742e13b56ff4813c5d90b2ebb460fbe7926212a599a54165fd79ddb446b9",
+    "vision_scam.onnx": "c176df3deb2bef7587cc0e6fd2ecfa12948c6f16dd8745bdfb3412ea10bd196b"
+  },
+  "text_model": "knowledgator/gliclass-multilang-mini",
+  "text_revision": "0bd888b6c3ef9fca5f0a9d407bddfbbc7623486b",
+  "vision_model": "google/siglip2-base-patch16-224",
+  "vision_preprocessing": "letterbox-rgb-siglip2-224",
+  "vision_revision": "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2"
+}

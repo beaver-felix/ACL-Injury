@@ -28,3 +28,7 @@ Trước khi làm: đọc baseline repository thật, kiểm tra dependency/comm
 - GitHub Issues/Projects là trạng thái live; PR là execution evidence; `current-state.md` là verified baseline; không tạo tracker trùng lặp.
 - Kết thúc bằng Task Completion Report theo `.github/pull_request_template.md`, gồm limitation và downstream handoff.
 - AI agent không tự approve, merge, deploy hoặc thay đổi GitHub/cloud settings; chỉ push khi human cho phép rõ ràng. Member B là reviewer và integration decision-maker. PR do B implement phải có review session AI read-only tách biệt và evidence checks; không gọi đó là independent human approval.
+
+## Temporary consolidated mission — 2026-12-02
+
+Member B authorizes consolidated IMPLEMENTATION on `feat/mvp-integration` for A00–A04, B00–B04 and C00–C04 only. Cross-lane edits, coordinated contract changes, sequential cards and local checkpoint commits are authorized. One final PR after verification. B reviews and decides integration. Record unresolved criteria and manual acceptance in mvp-integration-report.md.

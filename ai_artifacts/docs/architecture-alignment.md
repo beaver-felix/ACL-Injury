@@ -1,4 +1,10 @@
-# Architecture alignment
+# Runtime architecture
+
+MV3 and web share the review UI. The Go control plane serves static assets, provides account and gateway routes, and proxies analysis with a server-side HMAC. The Go gateway validates multipart input and applies the risk policy. The Python sidecar runs Tesseract OCR and ONNX SigLIP 2/GLiClass on CPU. Compose publishes only the control plane on loopback. The production topology adds HTTPS in front of that service and keeps both inference hops private. DuckDB stores accounts and configured gateway state. Scan bytes are held in memory for analysis.
+
+## Historical proposal
+
+## Architecture alignment
 PROPOSED • B owner • freeze 27/11 18:00 ICT
 
 ## Topology

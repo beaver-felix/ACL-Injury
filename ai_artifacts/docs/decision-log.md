@@ -23,3 +23,19 @@ Owner B; B makes final cross-lane and contract decisions after compatibility ver
 - Canonical doc/schema/code/test update links: governance docs, Kanban/CSV, PR template and governance consistency checks in PR #1; no schema change.
 - Migration, rollback or deadline impact: existing and future PRs use B review/authorization; no task ID, estimate, dependency or deadline change.
 - Supersedes / follow-up owner if needed: supersedes mandatory peer/independent approval wording; B maintains governance consistency.
+
+### D-20261202-01 — Consolidated MVP runtime
+
+The consolidated branch follows the Go/DuckDB and ONNX architecture merged in `293304e`. The multipart route remains the shared boundary. The control plane signs browser analysis requests upstream, including extension requests, so the browser demo and extension can operate without accounts. Existing authenticated discovery remains available for direct API clients. The extension now uses explicit review and a temporary active-tab grant. Its verification gate asks before transmitting an action label and leaves reactivation to the user. The original proposed API and model prompt remain as historical references. Member B owns final contract and release acceptance.
+
+### D-20261202-02 — Preliminary C04 benchmark
+
+Member B authorized a fresh 18-case synthetic benchmark with AI-generated labels to proceed within the contest timeline. Freeze the dataset, evidence criteria, model, policy and protocol before the first run. Report it as preliminary. Two independent human annotations remain pending manual validation and do not block further implementation. See the [frozen protocol](../../evaluation/preliminary-protocol.md).
+
+### D-20261202-03 — Integrate upstream model switch
+
+Use the upstream GLiClass and SigLIP 2 architectures with pinned upstream revisions and a new bundle directory. Validate model identity, checksums and ONNX signatures during startup. Preserve Tesseract, fixture opt-in, text-only transport, consent-first extension and existing infrastructure security. Use upstream host context only if provided explicitly and keep scoped ad evidence separate from persistent page risk. The previous model and C04 measurements are historical; run a matched comparison on the exposed set and identify it as such.
+
+### D-20261202-04 — Targeted review remediation
+
+The reviewed head ecf045b had a double-normalization mismatch, hostname-dependent warning loss and relative destination permit drift. Restore the ImageNet ONNX input contract with the existing graph, retain explicit surface independent of optional host consent, and resolve destinations using effective DOM navigation properties. Model files remain byte-identical. Reuse C04 only as a matched regression.

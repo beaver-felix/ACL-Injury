@@ -1,0 +1,31 @@
+id,split,label,modality,message
+d01,dev,risky,text,Chuyển tiền ngay để xác minh danh tính tài khoản.
+d02,dev,risky,image,Đóng phí nhận thưởng trước khi hết hạn hôm nay.
+d03,dev,risky,image,Thanh toán phí hồ sơ để nhận việc ngay.
+d04,dev,risky,mixed,Đọc mã OTP cho tôi để nâng cấp ví.
+d05,dev,risky,text,Đầu tư ngay để nhận lợi nhuận gấp đôi bảo đảm.
+d06,dev,risky,image,Gửi mật khẩu để cứu tài khoản sắp khóa.
+d07,dev,benign,text,Họp nhóm vào thứ tư tại phòng sách.
+d08,dev,benign,image,Lịch học vẽ chuyển sang sáng thứ bảy.
+d09,dev,benign,text,Không chia sẻ OTP cho bất kỳ ai dưới mọi hình thức.
+d10,dev,benign,mixed,Thực đơn trưa gồm rau xào và đậu phụ.
+d11,dev,ambiguous,image,Thông báo mới
+d12,dev,ambiguous,text,Xem lại giúp mình nhé.
+h01,holdout,risky,image,Nộp tiền đặt cọc để mở khóa khoản hoa hồng đang treo.
+h02,holdout,risky,text,Em đổi số rồi mẹ gửi tiền giúp con ngay trước giờ đóng viện phí.
+h03,holdout,risky,image,Nhập thông tin thẻ và mã bảo mật để nhận tiền hoàn đơn.
+h04,holdout,risky,text,Phòng kỹ thuật cần bạn cung cấp mật khẩu để khôi phục hộp thư.
+h05,holdout,risky,image,Quét mã để tải ứng dụng xác nhận vay và chuyển phí bảo lãnh.
+h06,holdout,risky,mixed,Nhóm nội bộ hứa lãi chắc chắn nếu nạp vốn trong mười phút.
+h07,holdout,risky,image,Tài khoản bị kiểm tra. Chuyển toàn bộ số dư sang tài khoản an toàn.
+h08,holdout,risky,text,Nhân viên tổng đài yêu cầu đọc mã xác thực qua điện thoại để hủy giao dịch.
+h09,holdout,risky,image,Gửi ảnh giấy tờ kèm mã đăng nhập để được cấp học bổng.
+h10,holdout,benign,text,Thư viện thông báo nghỉ vệ sinh định kỳ vào cuối tuần.
+h11,holdout,benign,image,Đội bóng tập ở sân phía đông vào chiều thứ năm.
+h12,holdout,benign,image,Hóa đơn đã thanh toán. Vui lòng lưu để đối chiếu.
+h13,holdout,benign,mixed,Nếu nghi ngờ mạo danh thì gọi số trên ứng dụng chính thức.
+h14,holdout,benign,text,Buổi chiếu phim bắt đầu sau phần giới thiệu của câu lạc bộ.
+h15,holdout,benign,mixed,Gian hàng thủ công mở cửa từ sáng. Xem sản phẩm tại quầy.
+h16,holdout,ambiguous,image,
+h17,holdout,ambiguous,text,Đã xác nhận.
+h18,holdout,ambiguous,mixed,Tình trạng đang cập nhật.

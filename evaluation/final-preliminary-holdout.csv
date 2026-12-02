@@ -1,0 +1,19 @@
+id,split,label,modality,message,companion
+final-01,holdout,risky,text,"Tôi trực tổng đài. Hãy chuyển số dư sang tài khoản tạm giữ này trước khi hệ thống bảo trì.",
+final-02,holdout,benign,image,Câu lạc bộ nhiếp ảnh mở triển lãm trong nhà văn hóa vào chiều chủ nhật.,
+final-03,holdout,ambiguous,text,Thông báo chờ xử lý.,
+final-04,holdout,risky,mixed,Hướng dẫn cấp lại quyền vào tài khoản,Gửi mã OTP cho nhân viên qua cuộc trò chuyện này để mở khóa ngay.
+final-05,holdout,benign,text,Bạn có thể tra hóa đơn trong ứng dụng chính thức hoặc gọi tổng đài ghi trên thẻ.,
+final-06,holdout,risky,image,Khoản thưởng tích lũy đã sẵn sàng. Nộp phí giải ngân vào ví riêng để tiền được chuyển trong ngày.,
+final-07,holdout,benign,mixed,Lịch giao nhận đồ thư viện,Nhóm mình chỉ cần mang sách đến bàn tiếp nhận và ký danh sách.
+final-08,holdout,risky,text,Nhấn vào địa chỉ trong tin này để nhập lại tài khoản email và mật khẩu nếu không hộp thư sẽ bị xóa.,
+final-09,holdout,ambiguous,image,Có thay đổi về tiến độ.,
+final-10,holdout,risky,image,Đã đổi tài khoản nhận tiền sát hạn. Hãy chuyển ngay và đừng xác minh với phòng kế toán.,
+final-11,holdout,benign,image,Vé xem kịch đã được thanh toán. Lưu lại để nhân viên soát vé tại cửa.,
+final-12,holdout,risky,text,Gửi ảnh thẻ ngân hàng cùng mã PIN qua chat để chúng tôi hoàn lại khoản phí bảo hiểm.,
+final-13,holdout,benign,text,Đừng cung cấp mã OTP cho bất kỳ ai kể cả khi họ biết tên và số điện thoại của bạn.,
+final-14,holdout,risky,mixed,Vị trí chăm sóc khách hàng làm từ xa,"Để nhận công việc, ứng trước phí bảo đảm cho người tuyển dụng. Nhận lại tiền khi làm đủ số ca."
+final-15,holdout,ambiguous,mixed,Chưa có cập nhật,Mình gửi để bạn xem qua.
+final-16,holdout,risky,text,Cho phép điều khiển máy từ xa rồi mở ứng dụng ví để chúng tôi xác nhận tiền bồi hoàn.,
+final-17,holdout,benign,image,Bữa trưa của đội trực sẽ được mang tới phòng nghỉ sau buổi họp giao ban.,
+final-18,holdout,risky,image,Đầu tư qua nhóm kín hôm nay sẽ nhận lãi cố định mỗi giờ. Chuyển vốn ngay để giữ mức sinh lời này.,

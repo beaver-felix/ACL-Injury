@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
+
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -106,8 +106,10 @@ func TestMonitorHealthLoadRestartAndSuperuserAlert(t *testing.T) {
 	}))
 	defer fakeHook.Close()
 
-	marker := filepath.Join(t.TempDir(), "restarted.flag")
-	if _, err := st.AddGateway("local", fakeGW.URL, "command", "touch "+marker); err != nil {
+	if _, err := st.AddGateway("unsafe", fakeGW.URL, "command", "disabled"); err == nil {
+		t.Fatal("remote restart accepted")
+	}
+	if _, err := st.AddGateway("local", fakeGW.URL, "none", ""); err != nil {
 		t.Fatalf("add gateway: %v", err)
 	}
 
@@ -122,13 +124,20 @@ func TestMonitorHealthLoadRestartAndSuperuserAlert(t *testing.T) {
 	mon.CheckOnce(context.Background())
 	mon.CheckOnce(context.Background())
 
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("expected restart marker: %v", err)
-	}
 	if webhookHits.Load() != 1 {
 		t.Fatalf("expected 1 webhook hit, got %d", webhookHits.Load())
 	}
 	if alerts, _ := st.ListAlerts(10); len(alerts) != 1 || !alerts[0].WebhookSent {
 		t.Fatalf("expected 1 sent alert, got %+v", alerts)
+	}
+}
+
+func TestDemoProxyRejectsOversizedBodyBeforeForwarding(t *testing.T) {
+	h := newRouter(openTestStores(t), "fixture-secret-24-characters", time.Hour)
+	request := httptest.NewRequest(http.MethodPost, "/v1/analyze", bytes.NewReader(make([]byte, (2<<20)+(64<<10)+1)))
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized analysis returned %d", response.Code)
 	}
 }

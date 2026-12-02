@@ -56,3 +56,5 @@ data/
 *.duckdb*
 antiscam
 *.out
+
+/vision-api/models-siglip2/

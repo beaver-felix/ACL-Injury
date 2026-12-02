@@ -12,15 +12,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -233,6 +233,9 @@ func (s *Stores) AddGateway(name, rawURL, mode, target string) (GatewayInfo, err
 	if name == "" {
 		name = rawURL
 	}
+	if (mode != "" && mode != "none") || target != "" {
+		return GatewayInfo{}, errors.New("remote restart disabled")
+	}
 	if mode == "" {
 		mode = "none"
 	}
@@ -336,7 +339,7 @@ func newMonitor(st *Stores, interval time.Duration, failThresh int, cooldown tim
 	if dockerSock == "" {
 		dockerSock = "/var/run/docker.sock"
 	}
-	return &Monitor{st, &http.Client{Timeout: 3 * time.Second}, dockerSock, webhook, interval, failThresh, cooldown}
+	return &Monitor{st, &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, dockerSock, webhook, interval, failThresh, cooldown}
 }
 
 func (m *Monitor) Run(ctx context.Context) {
@@ -361,6 +364,9 @@ func (m *Monitor) CheckOnce(ctx context.Context) {
 	}
 	now := time.Now().Unix()
 	for _, gw := range gws {
+		if pinned := os.Getenv("LOCAL_GATEWAY_URL"); pinned != "" && gw.URL != pinned {
+			continue
+		}
 		m.checkGateway(ctx, gw, now)
 	}
 }
@@ -396,51 +402,13 @@ func (m *Monitor) checkGateway(ctx context.Context, gw GatewayInfo, now int64) {
 	}
 
 	if gw.ConsecutiveFailures >= m.failThreshold && (now-gw.LastRestartAt) >= int64(m.cooldown.Seconds()) {
-		note := m.tryRestart(ctx, gw)
+		note := "operator recovery required"
 		gw.LastRestartAt = now
 		msg := fmt.Sprintf("gateway %s (%s) status=%s failures=%d; %s", gw.Name, gw.URL, gw.Status, gw.ConsecutiveFailures, note)
 		sent := m.notifySuperuser(ctx, gw.ID, "critical", msg)
 		_ = m.stores.RecordAlert(gw.ID, "critical", msg, sent)
 	}
 	_ = m.stores.UpdateGatewayHealth(gw)
-}
-
-func (m *Monitor) tryRestart(ctx context.Context, gw GatewayInfo) string {
-	switch gw.RestartMode {
-	case "command":
-		if gw.RestartTarget == "" {
-			return "restart skipped (empty command)"
-		}
-		rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		if out, err := exec.CommandContext(rctx, "sh", "-c", gw.RestartTarget).CombinedOutput(); err != nil {
-			return fmt.Sprintf("command restart failed: %v (%s)", err, string(bytes.TrimSpace(out)))
-		}
-		return "command restart triggered"
-	case "docker":
-		if gw.RestartTarget == "" {
-			return "docker restart skipped (empty container)"
-		}
-		dialer := &net.Dialer{Timeout: 2 * time.Second}
-		cli := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
-			DialContext: func(c context.Context, _, _ string) (net.Conn, error) { return dialer.DialContext(c, "unix", m.dockerSocket) },
-		}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("http://docker/containers/%s/restart?t=5", gw.RestartTarget), nil)
-		if err != nil {
-			return fmt.Sprintf("docker restart failed: %v", err)
-		}
-		resp, err := cli.Do(req)
-		if err != nil {
-			return fmt.Sprintf("docker restart failed: %v", err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			return fmt.Sprintf("docker restart failed: HTTP %d", resp.StatusCode)
-		}
-		return fmt.Sprintf("docker container %s restarted", gw.RestartTarget)
-	default:
-		return "auto-restart disabled (restart_mode=none)"
-	}
 }
 
 func (m *Monitor) notifySuperuser(ctx context.Context, gwID, level, msg string) bool {
@@ -481,6 +449,18 @@ func newRouter(stores *Stores, gatewaySecret string, sessionTTL time.Duration) h
 	}
 	s := &server{stores, gatewaySecret, sessionTTL, 15 * time.Minute}
 	mux := http.NewServeMux()
+	webDir := envStr("WEB_DIR", "../chrome-ext")
+	mux.HandleFunc("GET /downloads/extension.zip", extensionDownload(webDir, envStr("EXTENSION_ORIGIN", localExtensionOrigin)))
+	for route, file := range map[string]string{"/{$}": "scan.html", "/scan.js": "scan.js", "/scan.css": "scan.css"} {
+		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(webDir, file))
+		})
+	}
+	mux.HandleFunc("POST /v1/analyze", s.demoAnalyze)
+	slots := make(chan struct{}, 4)
+	var quotaMu sync.Mutex
+	var minuteWindow int64
+	var quota int
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]any{"status": "ok"}) })
 	mux.HandleFunc("POST /v1/auth/register", func(w http.ResponseWriter, r *http.Request) { s.handleAuth(w, r, true) })
 	mux.HandleFunc("POST /v1/auth/login", func(w http.ResponseWriter, r *http.Request) { s.handleAuth(w, r, false) })
@@ -525,7 +505,31 @@ func newRouter(stores *Stores, gatewaySecret string, sessionTTL time.Duration) h
 	}))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; object-src 'none'")
+		if r.Method == "POST" && (r.URL.Path == "/v1/analyze" || strings.HasPrefix(r.URL.Path, "/v1/auth/")) {
+			minute := time.Now().Unix() / 60
+			quotaMu.Lock()
+			if minuteWindow != minute {
+				minuteWindow, quota = minute, 0
+			}
+			quota++
+			limited := quota > 60
+			quotaMu.Unlock()
+			if limited {
+				w.Header().Set("Retry-After", "60")
+				writeErr(w, 429, "try again later")
+				return
+			}
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			default:
+				writeErr(w, 429, "busy")
+				return
+			}
+		}
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
@@ -600,23 +604,57 @@ func (s *server) handleAuth(w http.ResponseWriter, r *http.Request, register boo
 
 func (s *server) handleGetGateway(w http.ResponseWriter, _ *http.Request, u User) {
 	gw, ok := s.stores.PickBestGateway()
-	if !ok {
+	if !ok || (os.Getenv("LOCAL_GATEWAY_URL") != "" && gw.URL != os.Getenv("LOCAL_GATEWAY_URL")) {
 		writeErr(w, 503, "no available vision-api gateway")
 		return
 	}
 	exp := time.Now().Add(s.gwTokenTTL).Unix()
-	gwTok := ""
-	if s.gatewaySecret != "" {
-		raw, _ := json.Marshal(map[string]any{"sub": u.ID, "exp": exp})
-		payload := base64.RawURLEncoding.EncodeToString(raw)
-		mac := hmac.New(sha256.New, []byte(s.gatewaySecret))
-		mac.Write([]byte(payload))
-		gwTok = payload + "." + hex.EncodeToString(mac.Sum(nil))
-	}
+	gwTok := s.signGateway(u.ID, exp)
 	writeJSON(w, 200, map[string]any{
 		"gateway_id": gw.ID, "gateway_url": gw.URL, "gateway_token": gwTok, "expires_at": exp,
 		"status": gw.Status, "load_ratio": gw.LoadRatio, "in_flight": gw.InFlight, "max_concurrent": gw.MaxConcurrent,
 	})
+}
+
+func (s *server) signGateway(sub string, exp int64) string {
+	raw, _ := json.Marshal(map[string]any{"sub": sub, "exp": exp})
+	payload := base64.RawURLEncoding.EncodeToString(raw)
+	mac := hmac.New(sha256.New, []byte(s.gatewaySecret))
+	mac.Write([]byte(payload))
+	return payload + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *server) demoAnalyze(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
+	defer cancel()
+	const limit = (2 << 20) + (64 << 10)
+	if r.ContentLength > limit {
+		writeErr(w, http.StatusRequestEntityTooLarge, "analysis payload too large")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	upstream, err := http.NewRequestWithContext(ctx, "POST", envStr("LOCAL_GATEWAY_URL", "http://127.0.0.1:8080")+"/v1/analyze", r.Body)
+	if err != nil {
+		writeErr(w, 503, "gateway unavailable")
+		return
+	}
+	upstream.Header.Set("Content-Type", r.Header.Get("Content-Type"))
+	upstream.Header.Set("Authorization", "Bearer "+s.signGateway(randHex("demo_", 12), time.Now().Unix()+30))
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(upstream)
+	if err != nil {
+		var maxBytes *http.MaxBytesError
+		if errors.As(err, &maxBytes) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "analysis payload too large")
+			return
+		}
+		writeErr(w, 503, "gateway unavailable")
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.StatusCode)
+	io.Copy(w, io.LimitReader(resp.Body, 1<<20))
 }
 
 func (s *server) handleAdminAddGateway(w http.ResponseWriter, r *http.Request, _ User) {
@@ -627,6 +665,10 @@ func (s *server) handleAdminAddGateway(w http.ResponseWriter, r *http.Request, _
 		RestartTarget string `json:"restart_target"`
 	}
 	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.URL != os.Getenv("LOCAL_GATEWAY_URL") {
+		writeErr(w, 400, "gateway must match configured endpoint")
 		return
 	}
 	gw, err := s.stores.AddGateway(body.Name, body.URL, body.RestartMode, body.RestartTarget)
@@ -697,9 +739,26 @@ func main() {
 	}
 	defer stores.Close()
 
-	if err := stores.SeedSuperuser(envStr("SUPERUSER_USERNAME", "admin"), envStr("SUPERUSER_PASSWORD", "admin123")); err != nil {
-		slog.Error("seed superuser failed", "err", err.Error())
+	if len(os.Getenv("GATEWAY_SECRET")) < 24 {
+		slog.Error("set GATEWAY_SECRET to at least 24 random characters")
 		os.Exit(1)
+	}
+	if _, err := stores.Authenticate("admin", "admin123"); err == nil {
+		slog.Error("legacy default account requires offline password rotation")
+		os.Exit(1)
+	}
+	if pass := os.Getenv("SUPERUSER_PASSWORD"); pass != "" {
+		if len(pass) < 12 {
+			slog.Error("superuser password too short")
+			os.Exit(1)
+		}
+		if err := stores.SeedSuperuser(envStr("SUPERUSER_USERNAME", "admin"), pass); err != nil {
+			slog.Error("admin initialization failed")
+			os.Exit(1)
+		}
+	}
+	if os.Getenv("LOCAL_GATEWAY_URL") == "" {
+		os.Setenv("LOCAL_GATEWAY_URL", "http://127.0.0.1:8080")
 	}
 	if err := stores.SeedDefaultGateway("local-mvp", envStr("LOCAL_GATEWAY_URL", "http://127.0.0.1:8080"),
 		envStr("LOCAL_GATEWAY_RESTART_MODE", "none"), os.Getenv("LOCAL_GATEWAY_RESTART_TARGET")); err != nil {
@@ -716,10 +775,10 @@ func main() {
 	go mon.Run(ctx)
 
 	srv := &http.Server{
-		Addr:              ":" + envStr("PORT", "8081"),
+		Addr:              envStr("BIND_HOST", "127.0.0.1") + ":" + envStr("PORT", "8081"),
 		Handler:           newRouter(stores, os.Getenv("GATEWAY_SECRET"), time.Duration(envInt("SESSION_TTL_HOURS", 24))*time.Hour),
 		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		ReadTimeout:       20 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	go func() {
 		slog.Info("antiscam backend listening", "addr", srv.Addr, "users_db", usersDB, "gateways_db", gatewaysDB)

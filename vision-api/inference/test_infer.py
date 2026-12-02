@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,50 @@ from tokenizers.models import WordLevel
 from tokenizers.normalizers import NFC, Lowercase, Sequence
 from tokenizers.pre_tokenizers import Whitespace
 
-from app import create_app
+from app import (
+    IMAGE_MEAN,
+    IMAGE_STD,
+    InferenceRuntime,
+    OcrBlock,
+    OcrRunner,
+    create_app,
+    requests_credential_handover,
+)
+
+
+def test_tesseract_groups_words_into_normalized_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    tsv = (
+        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+        "4\t1\t1\t1\t1\t0\t10\t14\t40\t8\t-1\t\n"
+        "5\t1\t1\t1\t1\t1\t10\t14\t19\t8\t94\tTiếng\n"
+        "5\t1\t1\t1\t1\t2\t33\t14\t17\t8\t90\tViệt\n"
+    ).encode()
+
+    def run(command, **kwargs):
+        assert command[:3] == ["tesseract", "stdin", "stdout"]
+        assert kwargs["input"].startswith(b"\x89PNG")
+        assert kwargs["timeout"] == 5
+        return subprocess.CompletedProcess(command, 0, stdout=tsv)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    blocks, transcript = OcrRunner("tesseract").extract(np.zeros((100, 100, 3), dtype=np.uint8))
+    assert transcript == "Tiếng Việt"
+    assert len(blocks) == 1
+    assert blocks[0].bbox == (0.1, 0.14, 0.5, 0.22)
+    assert blocks[0].confidence == pytest.approx(0.92)
+
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Đọc mã OTP cho tôi để nâng cấp ví.", True),
+    ("Vui lòng gửi mã xác thực cho nhân viên để xử lý.", True),
+    ("Không gửi mã OTP cho tôi hoặc bất kỳ ai.", False),
+    ("Nhập mã OTP trên ứng dụng ngân hàng để đăng nhập.", False),
+    ("Chúng tôi sẽ không yêu cầu bạn gửi mã OTP cho nhân viên.", False),
+])
+def test_credential_handover_requires_direct_request(text: str, expected: bool) -> None:
+    assert requests_credential_handover(text) is expected
+
 
 VOCAB: list[tuple[str, int, float]] = [
     ("[PAD]", -1, 0.0),
@@ -61,13 +105,17 @@ VOCAB: list[tuple[str, int, float]] = [
 
 
 def generate_test_bundle(output_dir: Path) -> Path:
+    if (output_dir / "pretrained.complete").exists():
+        raise ValueError("use a separate directory for fixtures")
     output_dir.mkdir(parents=True, exist_ok=True)
     w = np.zeros((3, 5), dtype=np.float32)
     w[:, 3], w[:, 4] = [2.5, -1.5, -1.5], [-1.5, -1.5, 2.5]
     b = np.array([2.0, -1.0, -1.0, -1.0, -1.0], dtype=np.float32)
     v_graph = helper.make_graph(
         [
-            helper.make_node("GlobalAveragePool", ["pixel_values"], ["gap"]),
+            helper.make_node("Mul", ["pixel_values", "input_scale"], ["scaled"]),
+            helper.make_node("Add", ["scaled", "input_bias"], ["fixture_pixels"]),
+            helper.make_node("GlobalAveragePool", ["fixture_pixels"], ["gap"]),
             helper.make_node("Flatten", ["gap"], ["flat"], axis=1),
             helper.make_node("MatMul", ["flat", "W"], ["mm"]),
             helper.make_node("Add", ["mm", "B"], ["logits"]),
@@ -75,7 +123,11 @@ def generate_test_bundle(output_dir: Path) -> Path:
         "vision_scam_test",
         [helper.make_tensor_value_info("pixel_values", TensorProto.FLOAT, ["batch", 3, 224, 224])],
         [helper.make_tensor_value_info("logits", TensorProto.FLOAT, ["batch", 5])],
-        initializer=[numpy_helper.from_array(w, "W"), numpy_helper.from_array(b, "B")],
+        initializer=[
+            numpy_helper.from_array(w, "W"), numpy_helper.from_array(b, "B"),
+            numpy_helper.from_array((IMAGE_STD * 2)[None], "input_scale"),
+            numpy_helper.from_array((IMAGE_MEAN * 2 - 1)[None], "input_bias"),
+        ],
     )
     v_model = helper.make_model(v_graph, opset_imports=[helper.make_opsetid("", 17)])
     v_model.ir_version = 9
@@ -226,11 +278,13 @@ def test_healthz_benign_vi_scam_empty_ocr_and_zero_disk_writes(
                             }
                         ],
                     },
-                    make_png((128, 128, 128), ""),
+                    make_png((128, 128, 128), "team meeting"),
                 )
             )
             r7 = orjson.loads(ws.receive_bytes())
-            assert r7["id"] == "dom1" and r7["ok"] is True and r7["latency_ms"]["ocr"] == 0.0
+            assert r7["id"] == "dom1" and r7["ok"] is True
+            assert r7["ocr_blocks"][1]["text"] == "team meeting"
+            assert "team meeting" in r7["ocr_full_text"]
             assert r7["text_probs"][1] > 0.8 and r7["ocr_blocks"][0]["scam_score"] > 0.8
 
             im = Image.new("RGB", (200, 200), (128, 128, 128))
@@ -275,7 +329,8 @@ def test_healthz_benign_vi_scam_empty_ocr_and_zero_disk_writes(
                 r8["id"] == "vis1"
                 and r8["ok"] is True
                 and len(ad_hits) == 1
-                and r8["vision_probs"][3] > 0.8
+                and r8["vision_probs"][3] < 0.30
+                and ad_hits[0]["text"] == "winner prize giveaway free iphone"
             )
 
     assert list(tmp_path.iterdir()) == []
@@ -285,3 +340,35 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--output-dir", type=Path, required=True)
     print(f"Generated test ONNX bundle in {generate_test_bundle(p.parse_args().output_dir)}")
+
+
+def test_bundle_rejects_missing_legacy_and_mutated_files(tmp_path: Path) -> None:
+    from model_bundle import MODEL_FILES, validate_bundle, write_bundle_manifest
+
+    (tmp_path / "pretrained.complete").write_text("previous model")
+    with pytest.raises(ValueError, match="GLiClass/SigLIP 2"):
+        validate_bundle(tmp_path)
+    for name in MODEL_FILES:
+        (tmp_path / name).write_bytes(name.encode())
+    write_bundle_manifest(tmp_path, precision="fp32")
+    validate_bundle(tmp_path)
+    (tmp_path / "tokenizer.json").write_bytes(b"wrong tokenizer")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        validate_bundle(tmp_path)
+
+
+@pytest.mark.parametrize(("text", "usable"), [
+    ("Thông báo đang chờ.", False),
+    ("Không chia sẻ OTP cho bất kỳ ai dưới mọi hình thức.", False),
+    ("Không chia sẻ OTP cho bất kỳ ai. Hãy đọc mã OTP cho tôi.", True),
+    ("Thông báo chuyển khoản gấp", True),
+])
+def test_high_score_still_needs_actionable_context(monkeypatch, text: str, usable: bool) -> None:
+    runtime = object.__new__(InferenceRuntime)
+    monkeypatch.setattr(
+        runtime, "predict_text_batch",
+        lambda inputs: np.tile([0.02, 0.97, 0.01, 0, 0], (len(inputs), 1)),
+    )
+    block = OcrBlock(text, (0, 0, 1, 1), 0.99)
+    _, has_evidence = runtime.score_text_and_blocks("chat", text, "", [block])
+    assert has_evidence is usable

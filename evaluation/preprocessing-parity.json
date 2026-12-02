@@ -1,0 +1,10 @@
+{
+  "model": "google/siglip2-base-patch16-224",
+  "revision": "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2",
+  "samples": 9,
+  "max_absolute_error": 5.960464477539063e-08,
+  "absolute_tolerance": 5e-07,
+  "boundary": "SigLIP backbone input after fixed letterbox geometry",
+  "graph_input": "ImageNet mean/std FP32 NCHW; graph converts once to [-1,1]",
+  "artifact_regenerated": false
+}

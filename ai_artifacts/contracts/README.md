@@ -1,2 +1,4 @@
 # Frozen interface candidates v1
 Member B freezes these candidates after compatibility verification against every affected A/B/C producer and consumer. These JSON files are planning contracts and synthetic fixtures; example-response is fabricated for parser/UI development, not actual AI evidence. In mock dev UI label as MOCK regardless of fixture analysis_mode. JSON Schema covers shape and basic invariants; backend enforces decoded bytes, image MIME, valid DNS host, masking, semantic evidence, etc. Do not auto-generate runtime from a contract not authorized by B. `model-assessment.schema.json` is the provider output shape; if vendor supports only subset, send reduced structural schema and enforce full validation locally.
+
+The active runtime uses [multipart metadata](analyze-metadata.schema.json) and the [gateway result](analyze-response.schema.json). Earlier JSON files remain historical compatibility fixtures.

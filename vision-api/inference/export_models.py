@@ -885,8 +885,8 @@ def export_text_model(output_dir: Path, use_fp16: bool) -> None:
 
 def _make_synthetic_vision_checks() -> list[tuple[str, np.ndarray]]:
     """Build quick sanity-check canvases to verify SigLIP 2 benign prior vs scam contrast."""
-    im_mean = np.array([0.5, 0.5, 0.5], dtype=np.float32).reshape(3, 1, 1)
-    im_std = np.array([0.5, 0.5, 0.5], dtype=np.float32).reshape(3, 1, 1)
+    im_mean = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
+    im_std = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
 
     def to_tensor(im: Image.Image) -> np.ndarray:
         arr = np.transpose(np.asarray(im.resize((224, 224)), dtype=np.float32) / 255.0, (2, 0, 1))

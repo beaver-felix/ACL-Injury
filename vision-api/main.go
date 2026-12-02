@@ -630,7 +630,10 @@ func buildDirectives(verdict, domCat string, risk float64, blocks []OCRBlock, lo
 	if locale == "vi" {
 		expl = entry[2]
 	}
-	if action == "badge_warn" && surface == "webpage" && risk < 0.76 {
+	grounded := slices.ContainsFunc(blocks, func(block OCRBlock) bool {
+		return block.ScamScore >= 0.76 && safeAnchor(block.Text) != ""
+	})
+	if action == "badge_warn" && surface == "webpage" && risk < 0.76 && !grounded {
 		return []Directive{}, "none"
 	}
 

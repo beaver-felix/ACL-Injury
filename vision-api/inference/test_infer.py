@@ -20,7 +20,15 @@ from tokenizers.models import WordLevel
 from tokenizers.normalizers import NFC, Lowercase, Sequence
 from tokenizers.pre_tokenizers import Whitespace
 
-from app import InferenceRuntime, OcrBlock, OcrRunner, create_app, requests_credential_handover
+from app import (
+    IMAGE_MEAN,
+    IMAGE_STD,
+    InferenceRuntime,
+    OcrBlock,
+    OcrRunner,
+    create_app,
+    requests_credential_handover,
+)
 
 
 def test_tesseract_groups_words_into_normalized_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -105,7 +113,9 @@ def generate_test_bundle(output_dir: Path) -> Path:
     b = np.array([2.0, -1.0, -1.0, -1.0, -1.0], dtype=np.float32)
     v_graph = helper.make_graph(
         [
-            helper.make_node("GlobalAveragePool", ["pixel_values"], ["gap"]),
+            helper.make_node("Mul", ["pixel_values", "input_scale"], ["scaled"]),
+            helper.make_node("Add", ["scaled", "input_bias"], ["fixture_pixels"]),
+            helper.make_node("GlobalAveragePool", ["fixture_pixels"], ["gap"]),
             helper.make_node("Flatten", ["gap"], ["flat"], axis=1),
             helper.make_node("MatMul", ["flat", "W"], ["mm"]),
             helper.make_node("Add", ["mm", "B"], ["logits"]),
@@ -113,7 +123,11 @@ def generate_test_bundle(output_dir: Path) -> Path:
         "vision_scam_test",
         [helper.make_tensor_value_info("pixel_values", TensorProto.FLOAT, ["batch", 3, 224, 224])],
         [helper.make_tensor_value_info("logits", TensorProto.FLOAT, ["batch", 5])],
-        initializer=[numpy_helper.from_array(w, "W"), numpy_helper.from_array(b, "B")],
+        initializer=[
+            numpy_helper.from_array(w, "W"), numpy_helper.from_array(b, "B"),
+            numpy_helper.from_array((IMAGE_STD * 2)[None], "input_scale"),
+            numpy_helper.from_array((IMAGE_MEAN * 2 - 1)[None], "input_bias"),
+        ],
     )
     v_model = helper.make_model(v_graph, opset_imports=[helper.make_opsetid("", 17)])
     v_model.ir_version = 9

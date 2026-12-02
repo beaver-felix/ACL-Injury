@@ -4,12 +4,12 @@ function minimize(text) {
   return text.normalize("NFC").replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]+|\+?\d(?:[ .-]?\d){3,}/gi, "[ẩn]").trim();
 }
 
-async function assess(base, text, blob, pageHost = "") {
+async function assess(base, text, blob, pageHost = "", surface = "chat") {
   const form = new FormData();
   if (blob) form.append("image", blob, "review.jpg");
   const blocks = (text.match(/[\s\S]{1,300}/gu) || []).map(chunk => ({text:chunk, bbox:[0,0,1,1]}));
   form.append("metadata", JSON.stringify({session_id:crypto.randomUUID(),tab_id:"review",frame_seq:1,
-    timestamp_ms:Date.now(),surface_type:pageHost?"webpage":"chat",locale:"vi",...(pageHost?{page_host:pageHost}:{}),dom_blocks:blocks}));
+    timestamp_ms:Date.now(),surface_type:surface,locale:"vi",...(pageHost?{page_host:pageHost}:{}),dom_blocks:blocks}));
   const res = await fetch(base + "/v1/analyze", {method:"POST",body:form,signal:AbortSignal.timeout(18000),cache:"no-store"});
   if (!res.ok) throw new Error("Chưa thể phân tích (HTTP " + res.status + "). Vui lòng thử lại.");
   const r = await res.json();

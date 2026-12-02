@@ -37,8 +37,8 @@ ort.set_default_logger_severity(3)
 logger = logging.getLogger(__name__)
 
 CLASSES = ("benign", "social_engineering", "scam_email", "scam_ad", "scam_video")
-IMAGE_MEAN = np.array([0.5, 0.5, 0.5], dtype=np.float32).reshape(3, 1, 1)
-IMAGE_STD = np.array([0.5, 0.5, 0.5], dtype=np.float32).reshape(3, 1, 1)
+IMAGE_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
+IMAGE_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
 FIXTURE_TEXT_KEY = "antiscam_text"
 CUDA_OPTS = {"cudnn_conv_algo_search": "HEURISTIC", "gpu_mem_limit": 2_500_000_000}
 _FAST_CUE_RE = re.compile(

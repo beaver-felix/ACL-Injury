@@ -10,9 +10,17 @@
   const riskyAction = /chuyển tiền|chuyển khoản|thanh toán|đặt cọc|transfer|pay now|gửi mã|đọc mã OTP|quét mã QR nhận|urgent deposit/i;
   const sensitiveField = /(?:otp|pin|cvv|card.?num|mật khẩu|mã xác nhận|số thẻ)/i;
   function destination(action, form){
-    const raw = action?.getAttribute("formaction") || form?.getAttribute("action") || action?.getAttribute("href");
-    try { return raw ? new URL(raw, location.href).href : location.href; }
-    catch { return ""; }
+    try {
+      if (form) {
+        const overridden = action?.hasAttribute("formaction");
+        const raw = overridden ? action.getAttribute("formaction") : form.getAttribute("action");
+        const url = !raw ? location.href : (overridden ? action.formAction : form.action);
+        const target = action?.hasAttribute("formtarget") ? action.formTarget : form.target;
+        return JSON.stringify([url, target || document.querySelector("base[target]")?.target || "_self"]);
+      }
+      return JSON.stringify([action?.href || new URL(action?.getAttribute("href") || "", document.baseURI).href,
+        action?.target || document.querySelector("base[target]")?.target || "_self"]);
+    } catch { return ""; }
   }
   function intercept(e){
     if(!on||!e.isTrusted)return;

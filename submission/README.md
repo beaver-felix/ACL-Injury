@@ -5,12 +5,39 @@
 ## Chuẩn bị đường dẫn cho giám khảo
 
 1. Phụ trách hạ tầng xác nhận máy Linux x86-64, origin HTTPS và quyền triển khai. Để chạy thử lần đầu, nên dành 4 vCPU, 8 GiB RAM và 15 GiB trống cho image, model và cache. Ghi số đo thực tế của máy đích sau khi khởi động.
-2. Dùng mã nguồn tại SHA trong manifest và export bundle theo [README](../README.md). Giữ bản sao DuckDB, image và bundle của phiên bản cũ nếu cập nhật. Dùng secret HMAC ngẫu nhiên từ kho secret, đặt `EXTENSION_ORIGIN` bằng origin HTTPS, giữ gateway và sidecar trong mạng riêng. Demo và tiện ích dùng API công khai có giới hạn và không yêu cầu tài khoản. Nếu cần admin cho vận hành, dùng tài khoản riêng và cấp mật khẩu qua kho secret.
+2. Dùng mã nguồn tại SHA trong manifest. Chuyển bundle FP32 đã kiểm thử qua kênh riêng hoặc export theo [README](../README.md), rồi [đối chiếu bundle](#đối-chiếu-bundle-trên-máy-đích). Giữ bản sao DuckDB, image và bundle của phiên bản cũ nếu cập nhật. Dùng secret HMAC ngẫu nhiên từ kho secret, đặt `EXTENSION_ORIGIN` bằng origin HTTPS, giữ gateway và sidecar trong mạng riêng. Demo và tiện ích dùng API công khai có giới hạn và không yêu cầu tài khoản. Nếu cần admin cho vận hành, dùng tài khoản riêng và cấp mật khẩu qua kho secret.
 3. Reverse proxy chỉ chuyển yêu cầu HTTPS tới `127.0.0.1:8081`. Giới hạn request ở 2.2 MiB, đặt timeout upstream ít nhất 25 giây và giới hạn lưu lượng ở ingress. Tắt ghi body, header xác thực và query nhạy cảm. Giữ cổng quản lý Docker riêng. Kiểm tra cấu hình và khởi động bằng `docker compose up --build --wait`.
 4. Từ mạng ngoài, mở `/healthz`, trang gốc và `/downloads/extension.zip`. Gửi một tin nhắn và một ảnh tổng hợp. Xác nhận cả hai hiển thị **Mô hình ONNX**. Ghi URL, SHA nguồn, digest image, dung lượng bộ nhớ và độ trễ. Kiểm tra ZIP chỉ có quyền host của origin HTTPS đã xác nhận.
 5. Tạo lại PDF bằng `python submission/render_pdfs.py --output-dir artifacts/local/final-submission --public-url ORIGIN_HTTPS`. Dùng Python có ReportLab và thư mục font Arial TrueType đủ dấu tiếng Việt. Trên Linux dùng `--font-dir`. Mở cả hai PDF, kiểm tra liên kết và cập nhật checksum sau khi chỉnh.
 
 Khi cần khôi phục trước thời điểm nộp, dừng phiên bản lỗi và dựng lại từ image/digest, bundle cùng bản sao DuckDB đã xác nhận. Chạy lại health, phân tích text/ảnh và tải ZIP. Sau hạn nộp, xử lý sự cố theo thể lệ và liên hệ Ban tổ chức nếu cần thay đổi phiên bản đã nộp.
+
+### Đối chiếu bundle trên máy đích
+
+Chạy từ thư mục mã nguồn trên máy đích. Lệnh dùng `MODELS_DIR` hoặc thư mục mặc định của Compose và xác minh cả manifest lẫn nội dung ba tệp.
+
+```bash
+python3 - "${MODELS_DIR:-vision-api/models-siglip2}" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+bundle = Path(sys.argv[1])
+expected = json.loads(Path("evaluation/release-model-bundle.json").read_text(encoding="utf-8"))
+actual = json.loads((bundle / "model-bundle.json").read_text(encoding="utf-8"))
+if actual != expected:
+    raise SystemExit("Bundle manifest differs from the evaluated release")
+for name, expected_hash in expected["sha256"].items():
+    with (bundle / name).open("rb") as source:
+        actual_hash = hashlib.file_digest(source, "sha256").hexdigest()
+    if actual_hash != expected_hash:
+        raise SystemExit(f"Checksum mismatch: {name}")
+print("PASS: model bundle matches the evaluated release")
+PY
+```
+
+Nếu lần export cho checksum khác, dùng bundle đã kiểm thử hoặc ghi lại manifest mới, chạy lại 18 ca hồi quy và 24 ca OTP trên bundle đó, rồi cập nhật số liệu PDF và manifest phát hành trước khi nộp. Chỉ định Python 3.12+ để chạy bước đối chiếu. [Cách tái lập kiểm thử](../evaluation/README.md)
 
 ## Kiểm tra độc lập trên Chrome
 

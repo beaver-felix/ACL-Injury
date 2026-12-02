@@ -80,6 +80,15 @@ function inferSurfaceType(rawUrl) {
   }
 }
 
+function extractHost(rawUrl) {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch (err) {
+    console.debug("host fallback:", err);
+    return "";
+  }
+}
+
 function pageKey(rawUrl) {
   try {
     const u = new URL(rawUrl);
@@ -152,6 +161,7 @@ async function analyzeTab(msg, sender, priority = false) {
       timestamp_ms: now,
       surface_type: inferSurfaceType(tab.url),
       locale: cfg.locale,
+      page_host: extractHost(tab.url),
       ...(domBlocks.length ? { dom_blocks: domBlocks } : {}),
       ...(visualRegions.length ? { visual_regions: visualRegions } : {}),
     };

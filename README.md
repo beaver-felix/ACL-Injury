@@ -18,7 +18,7 @@ chrome-ext/ (MV3) ────auth/gw────▶ backend/ (Go :8081, 3 Duck 
 ## Quickstart
 
 ```bash
-./deploy.sh export-models             # One-time: export pretrained CLIP + multilingual-MiniLM ONNX
+./deploy.sh export-models             # One-time: export pretrained SigLIP 2 + GLiClass Multilang ONNX
 GATEWAY_SECRET=dev-secret ./deploy.sh # Run inference (:8090) + gateway (:8080) + backend (:8081)
 ./deploy.sh docker                    # Or build & run full stack via Docker Compose
 ./deploy.sh down                      # Stop Docker Compose stack

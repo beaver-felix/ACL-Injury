@@ -23,6 +23,7 @@ async function assess(base, text, blob) {
 async function setup() {
   const el = id => document.getElementById(id);
   const extension = location.protocol === "chrome-extension:";
+  el("extension-download").hidden = extension;
   const status = msg => { el("status").textContent = msg; };
   let bitmap, revision = 0;
   const bounds = [["left","Trái",0],["top","Trên",0],["right","Phải",100],["bottom","Dưới",100]];

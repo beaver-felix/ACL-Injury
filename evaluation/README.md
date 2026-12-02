@@ -54,3 +54,14 @@ The preliminary holdout was run once on that checkpoint. The 18 labels are AI-ge
 | Lexical baseline with transcript | 6 / 0 / 3 / 6 | 100% | 66.67% | 80.00% | 0% | 0% | — |
 
 All 18 requests passed the full response schema. FPR, schema validity and p95 met the targets. Recall missed 80% by one flagged case. All three ambiguous cases returned LOW. The two datasets differ, so changes from the original holdout are descriptive only. See the [frozen protocol](preliminary-protocol.md), [CSV](preliminary-holdout.csv), and [case results](preliminary-results.json).
+
+## Second fresh preliminary benchmark
+
+The follow-up changed the credential-handover cue and short generic-status handling based on the dev split. The same exported model bundle and gateway thresholds were used. The second 18-case dataset and images were committed at `435be0221c33a299b8409d5022ff081ae7538356` before its first run. The old preliminary dataset was excluded. The [protocol](final-preliminary-protocol.md) defines the data checks and scope.
+
+| Method | TP / FP / FN / TN | Precision | Recall | F1 | FPR | Abstention | Median / p95 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| ONNX + Tesseract + credential cue + gateway | 7 / 0 / 2 / 6 | 100% | 77.78% | 87.50% | 0% | 5.56% | 266.81 / 438.92 ms |
+| Lexical baseline with transcript | 7 / 1 / 2 / 5 | 87.50% | 77.78% | 82.35% | 16.67% | 0% | — |
+
+All 18 responses passed the full response schema. Recall remained one flagged case short of the 80% target. Two ambiguous cases returned LOW and one returned UNKNOWN. This benchmark uses AI-generated labels without independent human review. Differences between the two preliminary runs are descriptive because the datasets differ. The raw sanitized [results](final-preliminary-results.json) retain the IDs, labels, predictions, HTTP status, timing and validity. Inference mode was model for all 18 valid responses.

@@ -21,7 +21,7 @@ Cài extension tại `chrome://extensions` bằng **Developer mode → Load unpa
 
 - Go control plane phục vụ web và API tại 8081. Go Vision Gateway tại 8080 và Python sidecar tại 8090 chỉ truy cập được trong mạng Compose. HMAC dùng chung ở hai dịch vụ Go. DuckDB lưu tài khoản và cấu hình cổng trong volume.
 - Bản local dùng CPU. Model nằm trong `vision-api/models/` và được mount chỉ đọc. Model ID và revision ở `vision-api/inference/export_models.py`. ONNX Runtime chạy CLIP cho ảnh và MiniLM cho văn bản, Tesseract với bộ dữ liệu tiếng Việt và tiếng Anh đã ghim lấy chữ từ ảnh trong Compose. Chạy trực tiếp ngoài Docker vẫn hỗ trợ RapidOCR. Đầu MiniLM được fit trên dữ liệu tổng hợp. CLIP đối chiếu nguyên mẫu lớp. Chỉ số rủi ro là điểm heuristic.
-- Để triển khai, đặt reverse proxy HTTPS trước cổng loopback 8081, bật giới hạn lưu lượng và kích thước request, cấp secret ngẫu nhiên từ kho secrets, kiểm tra health và chạy lại các ca synthetic. Giữ gateway và sidecar trong mạng riêng. Sửa `LOCAL_BACKEND` trong `chrome-ext/scan.js` cùng `host_permissions` trong `chrome-ext/manifest.json` theo origin HTTPS trước khi đóng gói extension.
+- Để triển khai, đặt reverse proxy HTTPS trước cổng loopback 8081, bật giới hạn lưu lượng và kích thước request, cấp secret ngẫu nhiên từ kho secrets, kiểm tra health và chạy lại các ca synthetic. Giữ gateway và sidecar trong mạng riêng. Đặt `EXTENSION_ORIGIN` thành origin HTTPS mà người dùng truy cập, không kèm đường dẫn. Mở lại Compose rồi tải `/downloads/extension.zip` để nhận đúng origin và quyền host giới hạn theo cấu hình. Bản local mặc định trỏ đến `http://127.0.0.1:8081`.
 - Có thể dùng biến `MODELS_DIR` để trỏ Compose đến một bundle đã export riêng. Dừng bằng `docker compose down`. Để rollback, giữ image tag/digest của lần triển khai trước, thư mục model cũ và backup DuckDB. Khôi phục theo cùng revision và kiểm tra health, phân tích text và ảnh.
 - [Hợp đồng API](ai_artifacts/docs/api-contracts.md), [đánh giá](evaluation/README.md), [báo cáo tích hợp](ai_artifacts/docs/mvp-integration-report.md).
 
@@ -48,3 +48,9 @@ npm install --prefix tmp/browser playwright
 PLAYWRIGHT_BROWSERS_PATH="$PWD/tmp/browser/chromium" tmp/browser/node_modules/.bin/playwright install chromium
 PLAYWRIGHT_BROWSERS_PATH="$PWD/tmp/browser/chromium" PLAYWRIGHT_MODULE="$PWD/tmp/browser/node_modules/playwright" node tests/browser/smoke.cjs
 ```
+
+## Nguồn và quyền sử dụng
+
+- Model tải ở hai revision ghim trong exporter. MiniLM được công bố theo Apache-2.0. Mã nguồn CLIP công bố theo MIT. Các tệp ONNX được export local từ model upstream. [MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) · [CLIP](https://github.com/openai/CLIP)
+- Tesseract và dữ liệu ngôn ngữ 4.1.0 dùng Apache-2.0. RapidOCR là lựa chọn chạy trực tiếp. Phiên bản dependency Go và Python nằm trong các manifest và lockfile. [Tesseract](https://github.com/tesseract-ocr/tesseract) · [Language packs](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0) · [RapidOCR](https://github.com/RapidAI/RapidOCR)
+- Bản tích hợp kế thừa prototype A00, schema B00 và stack Go/ONNX đã merge. Codex hỗ trợ triển khai, kiểm thử và tạo ca tổng hợp. Dữ liệu đánh giá và ảnh mẫu được tạo cho dự án, với nhãn tổng hợp do AI tạo. Ứng dụng không gửi yêu cầu phân tích đến nhà cung cấp AI bên ngoài.

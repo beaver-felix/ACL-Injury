@@ -449,9 +449,11 @@ func newRouter(stores *Stores, gatewaySecret string, sessionTTL time.Duration) h
 	}
 	s := &server{stores, gatewaySecret, sessionTTL, 15 * time.Minute}
 	mux := http.NewServeMux()
+	webDir := envStr("WEB_DIR", "../chrome-ext")
+	mux.HandleFunc("GET /downloads/extension.zip", extensionDownload(webDir, envStr("EXTENSION_ORIGIN", localExtensionOrigin)))
 	for route, file := range map[string]string{"/{$}": "scan.html", "/scan.js": "scan.js", "/scan.css": "scan.css"} {
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
-			http.ServeFile(w, r, filepath.Join(envStr("WEB_DIR", "../chrome-ext"), file))
+			http.ServeFile(w, r, filepath.Join(webDir, file))
 		})
 	}
 	mux.HandleFunc("POST /v1/analyze", s.demoAnalyze)

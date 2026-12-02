@@ -10,7 +10,7 @@ RUN CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/backend
 FROM debian:bookworm-slim AS backend
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 && rm -rf /var/lib/apt/lists/*
 COPY --from=backend-build /out/backend /usr/local/bin/antiscam-backend
-COPY chrome-ext/scan.html chrome-ext/scan.js chrome-ext/scan.css /app/web/
+COPY chrome-ext/scan.html chrome-ext/scan.js chrome-ext/scan.css chrome-ext/manifest.json chrome-ext/background.js chrome-ext/content.js /app/web/
 RUN useradd -u 10001 -m antiscam && mkdir -p /data && chown antiscam /data
 USER antiscam
 ENV WEB_DIR=/app/web

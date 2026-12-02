@@ -45,7 +45,7 @@ Original baseline and verified remote main: `f79e3b64cf8968ec78f1d81575fe38b1431
 | C01 | VERIFIED | Real text, image and mixed ONNX inference. No generative agent or URL fetching. Fixture sidecar tests and gateway race tests passed. |
 | C02 | VERIFIED | Unavailable inference surfaces an error with unknown UI state. Insufficient evidence returns unknown. Twelve dev cases and lexical baseline executed. |
 | C03 | PARTIAL | Thirty split cases and artifact hashes. No independent labeling. Dev checks include benign OTP warning and image-only blank returns UNKNOWN in holdout. |
-| C04 | BLOCKED | Measured holdout and baseline. Recall and FPR missed both targets. Fresh independently labeled holdout and dev-only remediation required for release acceptance. |
+| C04 | VERIFIED | Revised preliminary protocol, two frozen fresh evaluations. Latest recall 77.78% missed the 80% target. FPR, schema validity and latency met their targets. Independent human labeling remains pending. |
 
 These statuses record local evidence and outstanding criteria. Member B controls acceptance and post-merge validation.
 
@@ -74,3 +74,11 @@ A05/A06 cover final guide/slides and independent walkthrough. B05/B06 cover rele
 - PASS Compose rebuild, sidecar readiness, CPU OCR language hashes, three inference tests, full schemas on all 18 requests and Chromium consent/guard regressions. A standalone probe reached the control plane before its sidecar was ready and returned 503, prompting the direct startup script to wait for the gateway health endpoint.
 - Preliminary holdout TP/FP/FN/TN 7/1/2/5. Precision 87.50%, recall 77.78%, F1 82.35%, FPR 16.67%, abstention 0%, median 264.34 ms, p95 495.31 ms. Baseline TP/FP/FN/TN 6/0/3/6. The C04 evaluation deliverables exist. Recall remains below 80% and the three ambiguous cases returned LOW.
 - A fresh dataset is required to measure further changes as a holdout. Public HTTPS, exact-head remote CI, capture from toolbar and Member B release acceptance remain open.
+
+## Second preliminary benchmark and release packaging
+
+- `baae284` preserves the first preliminary results. `435be02` records the dev-only credential/status correction and frozen second case set before inference. The second preliminary set passed 18/18 response schemas. TP/FP/FN/TN 7/0/2/6, precision 100%, recall 77.78%, F1 87.50%, FPR 0%, abstention 5.56% and p95 438.92 ms. The lexical baseline achieved TP/FP/FN/TN 7/1/2/5. The original 80% recall target remains unmet. Evidence and limits are in [evaluation](../../evaluation/README.md).
+- The C04 preliminary evaluation protocol and reports are verified under Member B's revised authorization. Independent annotation and review of the remaining missed warnings are manual acceptance items. Review must preserve the distinction between synthetic evidence and field performance.
+- The demo can serve a reproducible extension archive at `/downloads/extension.zip`. It contains only six allowlisted extension assets. The configured `EXTENSION_ORIGIN` determines the analyzer URL and manifest host pattern. External HTTPS and final host acceptance require deployment resources from Member B.
+
+Packaging verification passed Go race and vet in both modules, Compose build and startup, public-route equivalent local ZIP download and loading the downloaded extension in Chromium. The browser test checked keyboard cropping from a 780 × 300 synthetic source, reset consent on crop edit, and verified the actual multipart image was 772 × 300 on the network. Web and extension rendered real inference. The final human toolbar and deployment checks remain open.

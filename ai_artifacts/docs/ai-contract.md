@@ -1,6 +1,6 @@
 # Runtime AI contract
 
-The sidecar extracts text from images using Tesseract with Vietnamese and English language packs in Compose. RapidOCR remains available for direct startup. MiniLM embeddings feed a five-category linear head trained by the exporter on repository examples. CLIP compares image embeddings against category prototypes. The gateway combines the scores with heuristic weights and requires observed text evidence to emit a warning. Text-only bypasses image decoding and OCR. The sidecar has no generative prompt, tools or URL fetching. The export pins the upstream weights in source. See [evaluation](../../evaluation/README.md) for the observed behavior and limits.
+The sidecar extracts text from images using Tesseract with Vietnamese and English language packs in Compose. RapidOCR remains available for direct startup. MiniLM embeddings feed a five-category linear head trained by the exporter on repository examples. CLIP compares image embeddings against category prototypes. The gateway combines the scores with heuristic weights and requires observed text evidence to emit a warning. The sidecar can elevate an explicit request to hand over an authentication code using the observed block, and abstains from low-risk verdicts on short generic status messages. Text-only bypasses image decoding and OCR. The sidecar has no generative prompt, tools or URL fetching. The export pins the upstream weights in source. See [evaluation](../../evaluation/README.md) for the observed behavior and limits.
 
 ## Historical proposal
 

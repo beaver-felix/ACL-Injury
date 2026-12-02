@@ -21,3 +21,7 @@ HIGH and MEDIUM count as flagged. Risky UNKNOWN counts as a missed flag. Benign 
 | Lexical baseline with transcript | 9 / 0 / 0 / 6 | 100% | 100% | 100% | 0% | 0% | — |
 
 The model missed recall ≥80% and FPR ≤25%. All 18 responses passed the runner's minimal shape and mode check and p95 was within 15 seconds. Full schema checks are recorded in the integration report separately. Per-case outcomes are in [holdout-results.json](holdout-results.json) and [dev-results.json](dev-results.json). Review missed detections and false alerts using dev cases, then obtain an independently labeled fresh holdout before making release claims.
+
+## Dev diagnosis
+
+A CPU comparison of OCR text, the clean synthetic transcript and CLIP yielded different failure modes. For risky d06 the text risk score was 0.436 from OCR and 0.232 with the clean transcript; CLIP was 0.451. Better OCR alone would leave this miss unresolved. For benign d10, OCR text scored 0.869 while the clean transcript scored 0.017, indicating that OCR handling and block selection need targeted testing. These are raw per-stage heuristic scores from dev, before gateway fusion. They were used to identify remediation work. The model and policy hashes stayed fixed.

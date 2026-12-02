@@ -25,12 +25,13 @@ Original baseline and verified remote main: `f79e3b64cf8968ec78f1d81575fe38b1431
 ## Checkpoints
 
 - `767d595` recorded the baseline and consolidated authorization.
+- `1236b15` records the integrated candidate, verification and evaluation.
 
 ## Consolidated candidate and acceptance
 
 | Task | Status | Local evidence and open acceptance |
 |---|---|---|
-| A00 | PARTIAL | Original prototype and current shared journey. Member B walkthrough and official contest FAQ confirmation pending. |
+| A00 | PARTIAL | Original prototype and current shared journey. Official rules PDF rechecked for public accessibility and contest asset declarations. The topic page requires JavaScript. Member B walkthrough and official FAQ confirmation pending. |
 | A01 | IMPLEMENTED_UNVERIFIED | MV3 activeTab crop/preview, pasted text and consent. Chromium verified extension-page submit; toolbar capture from an actual HTTP(S) tab still needs manual verification. |
 | A02 | VERIFIED | Shared demo and extension adapter submitted real text to the same API and rendered model results. Image and mixed requests confirmed from the API. |
 | A03 | PARTIAL | Fresh Playwright Chromium profile, narrow viewport, consent and error recovery. Toolbar capture, keyboard review, visual acceptance and public URL remain. |
@@ -62,6 +63,6 @@ These statuses record local evidence and outstanding criteria. Member B controls
 
 The extension asks before uploading a locally reviewed capture or pasted text. It has no broad page permissions, and only injects the guard into an opted-in active tab. It never automatically replays a held operation. Control-plane credentials remain in the backend, and legacy default admin credentials are rejected. Gateway and inference are private in Compose; the HMAC secret is required. Raw images are held in memory, and gateway stream state can retain scrubbed evidence excerpts briefly. The proxy and gateway bound request size and concurrency. Production ingress, HTTPS, rate policy and a fresh browser profile still need an external run.
 
-Next executable action for model quality is to investigate OCR errors versus head scores on the dev split and freeze a candidate before evaluating a separately labeled holdout. Member B should review the abstention policy, public ingress, Chrome toolbar capture and guard behavior, anonymous demo load, deployment resources and the model-quality gate. The release remains on the local branch pending these gates.
+Dev investigation found both weak classification on a clean risky transcript and elevated risk on a benign OCR transcript. See the evaluation report. The next candidate needs targeted text-head and OCR validation on dev before freezing a fresh independently labeled holdout. Member B should review the abstention policy, public ingress, Chrome toolbar capture and guard behavior, anonymous demo load, deployment resources and the model-quality gate. The release remains on the local branch pending these gates.
 
 A05/A06 cover final guide/slides and independent walkthrough. B05/B06 cover release freeze, source package, submission and operations. C05/C06 cover final video and independent release AI/video verification.

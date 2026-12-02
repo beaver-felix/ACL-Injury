@@ -40,3 +40,11 @@ docker compose config --quiet
 for file in chrome-ext/*.js; do node --check "$file"; done
 git diff --check
 ```
+
+Với stack Compose đang chạy, có thể kiểm tra Chromium bằng Playwright trong thư mục tạm của dự án.
+
+```bash
+npm install --prefix tmp/browser playwright
+PLAYWRIGHT_BROWSERS_PATH="$PWD/tmp/browser/chromium" tmp/browser/node_modules/.bin/playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$PWD/tmp/browser/chromium" PLAYWRIGHT_MODULE="$PWD/tmp/browser/node_modules/playwright" node tests/browser/smoke.cjs
+```

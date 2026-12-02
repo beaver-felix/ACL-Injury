@@ -40,7 +40,7 @@ RUN chmod 644 /app/tessdata/*.traineddata
 WORKDIR /app
 COPY vision-api/inference/pyproject.toml vision-api/inference/uv.lock ./
 RUN uv sync --frozen --no-dev
-COPY vision-api/inference/app.py ./
+COPY vision-api/inference/app.py vision-api/inference/model_bundle.py ./
 RUN useradd -u 10001 -m antiscam
 USER antiscam
 ENV PORT=8090 MODELS_DIR=/app/models DEVICE=auto OCR_BACKEND=tesseract TESSDATA_PREFIX=/app/tessdata

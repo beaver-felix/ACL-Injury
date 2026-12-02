@@ -4,12 +4,12 @@ function minimize(text) {
   return text.normalize("NFC").replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]+|\+?\d(?:[ .-]?\d){3,}/gi, "[ẩn]").trim();
 }
 
-async function assess(base, text, blob) {
+async function assess(base, text, blob, pageHost = "") {
   const form = new FormData();
   if (blob) form.append("image", blob, "review.jpg");
   const blocks = (text.match(/[\s\S]{1,300}/gu) || []).map(chunk => ({text:chunk, bbox:[0,0,1,1]}));
   form.append("metadata", JSON.stringify({session_id:crypto.randomUUID(),tab_id:"review",frame_seq:1,
-    timestamp_ms:Date.now(),surface_type:"chat",locale:"vi",dom_blocks:blocks}));
+    timestamp_ms:Date.now(),surface_type:pageHost?"webpage":"chat",locale:"vi",...(pageHost?{page_host:pageHost}:{}),dom_blocks:blocks}));
   const res = await fetch(base + "/v1/analyze", {method:"POST",body:form,signal:AbortSignal.timeout(18000),cache:"no-store"});
   if (!res.ok) throw new Error("Chưa thể phân tích (HTTP " + res.status + "). Vui lòng thử lại.");
   const r = await res.json();
@@ -25,7 +25,7 @@ async function setup() {
   const extension = location.protocol === "chrome-extension:";
   el("extension-download").hidden = extension;
   const status = msg => { el("status").textContent = msg; };
-  let bitmap, revision = 0;
+  let bitmap, capturedHost = "", revision = 0;
   const bounds = [["left","Trái",0],["top","Trên",0],["right","Phải",100],["bottom","Dưới",100]];
   for (const [id, name,initial] of bounds) {
     const label=document.createElement("label"), input=document.createElement("input");
@@ -44,6 +44,7 @@ async function setup() {
     status("");
   }
   function clearImage(){
+    capturedHost="";el("host-context").hidden=true;el("include-host").checked=false;
     revision++; bitmap?.close();bitmap=null;el("file").value="";el("preview").width=0;el("review").hidden=true;el("consent").checked=false;
     for(const [id,,v] of bounds) el(id).value=v;
   }
@@ -60,6 +61,7 @@ async function setup() {
   };
   el("remove").onclick=clearImage;
   el("message").oninput=()=>{el("consent").checked=false;};
+  el("include-host").onchange=()=>{el("consent").checked=false;};
   el("scan").onreset=()=>{clearImage();status("");};
   el("scan").onsubmit=async e=>{
     e.preventDefault();
@@ -71,7 +73,7 @@ async function setup() {
     try {
       const blob=bitmap?await new Promise(resolve=>el("preview").toBlob(resolve,"image/jpeg",0.83)):null;
       if(bitmap&&!blob)throw Error("Không tạo được ảnh.");
-      status(await assess(extension?LOCAL_BACKEND:"",text,blob));
+      status(await assess(extension?LOCAL_BACKEND:"",text,blob,el("include-host").checked?capturedHost:""));
     }catch(err){status("Chưa có kết luận. "+err.message+" Bạn có thể thử lại.");}
     finally{el("inputs").disabled=false;}
   };
@@ -84,7 +86,12 @@ async function setup() {
         const image=await chrome.tabs.captureVisibleTab(tab.windowId,{format:"jpeg"});
         const [now]=await chrome.tabs.query({active:true,windowId:tab.windowId});
         if(now?.id!==tab.id || now.url!==tab.url)throw Error();
-        clearImage();await load(await (await fetch(image)).blob());
+        clearImage();
+        await load(await (await fetch(image)).blob());
+        if(!bitmap)return;
+        capturedHost=new URL(tab.url).hostname;
+        el("host-name").textContent=capturedHost;
+        el("host-context").hidden=false;
       }catch{status("Không thể chụp tab hiện tại. Bạn có thể chọn tệp hoặc dán nội dung.");}
     };
     const guard=el("guard");

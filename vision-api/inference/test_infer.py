@@ -315,7 +315,8 @@ def test_healthz_benign_vi_scam_empty_ocr_and_zero_disk_writes(
                 r8["id"] == "vis1"
                 and r8["ok"] is True
                 and len(ad_hits) == 1
-                and r8["vision_probs"][3] > 0.8
+                and r8["vision_probs"][3] < 0.30
+                and ad_hits[0]["text"] == "winner prize giveaway free iphone"
             )
 
     assert list(tmp_path.iterdir()) == []
@@ -325,3 +326,18 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--output-dir", type=Path, required=True)
     print(f"Generated test ONNX bundle in {generate_test_bundle(p.parse_args().output_dir)}")
+
+
+def test_bundle_rejects_missing_legacy_and_mutated_files(tmp_path: Path) -> None:
+    from model_bundle import MODEL_FILES, validate_bundle, write_bundle_manifest
+
+    (tmp_path / "pretrained.complete").write_text("previous model")
+    with pytest.raises(ValueError, match="GLiClass/SigLIP 2"):
+        validate_bundle(tmp_path)
+    for name in MODEL_FILES:
+        (tmp_path / name).write_bytes(name.encode())
+    write_bundle_manifest(tmp_path, precision="fp32")
+    validate_bundle(tmp_path)
+    (tmp_path / "tokenizer.json").write_bytes(b"wrong tokenizer")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        validate_bundle(tmp_path)

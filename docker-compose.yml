@@ -1,12 +1,12 @@
 services:
   inference:
     build: {context: ., target: inference}
-    mem_limit: 3g
+    mem_limit: 5g
     environment:
       MODELS_DIR: /app/models
       DEVICE: cpu
       OCR_BACKEND: tesseract
-    volumes: ["${MODELS_DIR:-./vision-api/models}:/app/models:ro"]
+    volumes: ["${MODELS_DIR:-./vision-api/models-siglip2}:/app/models:ro"]
     healthcheck:
       test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz',timeout=2)"]
       interval: 5s

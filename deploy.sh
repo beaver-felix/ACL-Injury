@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INF_DIR="$ROOT/vision-api/inference"
-MODELS_DIR="${MODELS_DIR:-$ROOT/vision-api/models}"
+MODELS_DIR="${MODELS_DIR:-$ROOT/vision-api/models-siglip2}"
 GATEWAY_PORT="${GATEWAY_PORT:-8080}"
 BACKEND_PORT="${BACKEND_PORT:-8081}"
 INFERENCE_PORT="${INFERENCE_PORT:-8090}"
@@ -19,7 +19,7 @@ cleanup() {
 }
 
 ensure_models() {
-  if [[ ! -f "$MODELS_DIR/pretrained.complete" ]]; then
+  if [[ ! -f "$MODELS_DIR/model-bundle.json" ]]; then
     echo "Export pretrained models first with bash deploy.sh export-models" >&2
     return 1
   fi
@@ -79,9 +79,10 @@ case "${1:-local}" in
     uv run --project "$INF_DIR" python "$INF_DIR/test_infer.py" --output-dir "$MODELS_DIR"
     ;;
   export-models)
-    uv run --no-project --python 3.12 \
+    PYTHONUNBUFFERED=1 uv run --no-project --python 3.12 \
       --with "torch @ https://download.pytorch.org/whl/cpu/torch-2.6.0%2Bcpu-cp312-cp312-linux_x86_64.whl" \
-      --with transformers==4.49.0 --with onnx --with sentencepiece --with protobuf --with pillow \
+      --with transformers==4.57.6 --with gliclass==0.1.17 --with onnx==1.23.2 \
+      --with onnxruntime==1.32.0 --with sentencepiece==0.2.1 --with pillow==11.3.0 \
       python "$INF_DIR/export_models.py" --output-dir "$MODELS_DIR"
     ;;
   *)

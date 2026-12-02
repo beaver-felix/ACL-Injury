@@ -5,6 +5,7 @@
 <label for="file">Ảnh PNG, JPEG hoặc WebP</label><input id="file" type="file" accept="image/png,image/jpeg,image/webp">
 <div id="extension" hidden><button id="capture" type="button">Chụp tab hiện tại</button> <button id="guard" type="button" aria-pressed="false">Bật chặn để xác minh trên tab</button></div>
 <section id="review" hidden><h2>Vùng ảnh sẽ gửi</h2><canvas id="preview"></canvas><details><summary>Cắt ảnh theo phần trăm</summary><div id="crop"></div></details><button type="button" id="remove">Bỏ ảnh</button></section>
+<div id="host-context" hidden><label><input type="checkbox" id="include-host"> Gửi thêm tên miền <span id="host-name"></span></label></div>
 <label><input type="checkbox" id="consent" required> Tôi đã xem nội dung, bỏ mật khẩu, mã OTP và thông tin riêng tư. Tôi đồng ý gửi phần hiển thị đến máy chủ phân tích.</label>
 <button type="submit">Phân tích</button> <button type="reset">Làm lại</button></fieldset></form>
 <a id="extension-download" href="/downloads/extension.zip" hidden>Tải tiện ích Chrome</a>

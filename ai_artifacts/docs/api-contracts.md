@@ -7,6 +7,8 @@
 - Errors use appropriate HTTP statuses. Gateway validation returns 400/413/415/422, authentication 401, overload 503 and timeout 504. The control-plane limit returns 429. Clients show an unavailable result and permit retry. Responses use no-store.
 - The sidecar accepts bounded binary WebSocket frames containing a length-prefixed JSON header and optional image bytes. ONNX and fixture modes are explicit. Production starts only with a configured HMAC secret and the pretrained bundle.
 
+- Optional `page_host` accepts a DNS-style hostname for contextual scoring. The extension supplies it only when the user opts in after capturing a tab. It contains no path, query or credentials. The gateway does not fetch it. Trusted context cannot reduce scores that already reach the warning threshold. Client-provided region hints are ignored as evidence.
+- Identical-frame deduplication preserves the final displayed outcome separately from page-level EMA. Cache keys isolate authorization, locale and hostname, and expire across sidecar WebSocket reconnection. The sidecar input/output layout remains compatible.
 ## Historical proposal
 
 ## API contracts v1

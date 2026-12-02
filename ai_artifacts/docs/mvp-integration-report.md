@@ -82,3 +82,16 @@ A05/A06 cover final guide/slides and independent walkthrough. B05/B06 cover rele
 - The demo can serve a reproducible extension archive at `/downloads/extension.zip`. It contains only six allowlisted extension assets. The configured `EXTENSION_ORIGIN` determines the analyzer URL and manifest host pattern. External HTTPS and final host acceptance require deployment resources from Member B.
 
 Packaging verification passed Go race and vet in both modules, Compose build and startup, public-route equivalent local ZIP download and loading the downloaded extension in Chromium. The browser test checked keyboard cropping from a 780 × 300 synthetic source, reset consent on crop edit, and verified the actual multipart image was 772 × 300 on the network. Web and extension rendered real inference. The final human toolbar and deployment checks remain open.
+
+## Upstream model merge
+
+The pre-integration feature and remote feature were at `d2f63b17ce578e81c681df9d179467c5e476a2f7`. Main was `03c50710d6c40ae58b93e1dbff7010c663298068` with upstream `d1d53b1` (`switch models`). The common ancestor was `f79e3b64cf8968ec78f1d81575fe38b1431a3fc5`. Local safety ref `backup/mvp-before-model-merge-d2f63b1` protects the pre-merge branch, and worktree was clean before the merge.
+
+| Surface | Difference from merge base | Classification and resolution |
+|---|---|---|
+| README / deploy | Upstream introduces SigLIP 2 and GLiClass, optional GPU-weight conversion, implicit legacy directory. Feature uses explicit CPU and startup checks. | Requires adaptation. Pinned revisions and packages, FP32 default, distinct bundle directory and verified startup. |
+| Extension worker | Upstream adds hostname to existing automatic snapshots. Feature only processes captures, input or guard labels after consent. | Conflicting behavior. Optional visible hostname consent on a captured tab; retained shared adapter and existing permissions. |
+| Extension content | Upstream narrows risk triggers and manages dismissals for automatic overlays. Feature intercepts a user-opted-in action without auto-replay. | Superseded automatic flow. Retain relevant Vietnamese/OTP cues and check same action and destination for one-time retry. |
+| Inference | Upstream uses natural text for GLiClass, contextual block promotion, SigLIP 2 crop scoring and QR corroboration. Feature includes text-only WS, Tesseract, fixture opt-in and grounded credential signals. | Requires adaptation. Preserve both transports and cues. Use pinned SigLIP image normalization, observed OCR evidence and separate page/crop scoring. |
+| Gateway | Upstream adds host prior, scoped region flags and fresh thresholds 0.64/0.78. Feature adds exact-input dedup, UNKNOWN and authenticated isolation. | Regression risk. Limit trusted context to below the warning threshold, require grounding, separate displayed result from EMA, and isolate cache by live sidecar connection and hostname. |
+| Tests | Upstream gateway tests auto-merge. Earlier region fixture expected that an ad crop would elevate whole-page scores. | Requires adaptation. Retain scoped directive checks and verify page scores remain separate. Added cache and model integrity regressions. |

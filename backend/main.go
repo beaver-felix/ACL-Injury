@@ -627,7 +627,12 @@ func (s *server) signGateway(sub string, exp int64) string {
 func (s *server) demoAnalyze(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
 	defer cancel()
-	r.Body = http.MaxBytesReader(w, r.Body, (2<<20)+(64<<10))
+	const limit = (2 << 20) + (64 << 10)
+	if r.ContentLength > limit {
+		writeErr(w, http.StatusRequestEntityTooLarge, "analysis payload too large")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	upstream, err := http.NewRequestWithContext(ctx, "POST", envStr("LOCAL_GATEWAY_URL", "http://127.0.0.1:8080")+"/v1/analyze", r.Body)
 	if err != nil {
 		writeErr(w, 503, "gateway unavailable")
@@ -638,6 +643,11 @@ func (s *server) demoAnalyze(w http.ResponseWriter, r *http.Request) {
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(upstream)
 	if err != nil {
+		var maxBytes *http.MaxBytesError
+		if errors.As(err, &maxBytes) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "analysis payload too large")
+			return
+		}
 		writeErr(w, 503, "gateway unavailable")
 		return
 	}

@@ -7,6 +7,13 @@
     if(msg.type==="guard-toggle"){on=!on;permit=null;generation++;}
     if(msg.type==="guard-status"||msg.type==="guard-toggle")reply({on});
   });
+  const riskyAction = /chuyển tiền|chuyển khoản|thanh toán|đặt cọc|transfer|pay now|gửi mã|đọc mã OTP|quét mã QR nhận|urgent deposit/i;
+  const sensitiveField = /(?:otp|pin|cvv|card.?num|mật khẩu|mã xác nhận|số thẻ)/i;
+  function destination(action, form){
+    const raw = action?.getAttribute("formaction") || form?.getAttribute("action") || action?.getAttribute("href");
+    try { return raw ? new URL(raw, location.href).origin : location.origin; }
+    catch { return ""; }
+  }
   function intercept(e){
     if(!on||!e.isTrusted)return;
     const submitting = e.type === "submit";
@@ -16,9 +23,11 @@
     const action = submitting ? e.submitter : target;
     const label = (action?.innerText || action?.getAttribute("aria-label") || "").trim().slice(0, 240);
     const sensitiveForm = submitting && [...target.querySelectorAll("input")].some(input =>
-      input.type === "password" || /one-time-code|cc-number|cc-csc/.test(input.autocomplete));
-    if (!sensitiveForm && !/chuyển tiền|thanh toán|đặt cọc|transfer|pay now|gửi mã/i.test(label)) return;
-    if(permit?.target===target && permit.type===e.type && Date.now()<permit.until){permit=null;return;}
+      input.type === "password" || /one-time-code|cc-number|cc-csc/.test(input.autocomplete) ||
+      sensitiveField.test(input.name));
+    if (!sensitiveForm && !riskyAction.test(label)) return;
+    const origin = destination(action, submitting ? target : null);
+    if(permit?.target===target && permit.action===action && permit.origin===origin && permit.type===e.type && Date.now()<permit.until){permit=null;return;}
     e.preventDefault();e.stopImmediatePropagation();
     const epoch=++generation;
     const text=(label || "Gửi biểu mẫu có trường bảo mật").replace(/https?:\/\/\S+|\S+@\S+|\d(?:[ .-]?\d){3,}/gi,"[ẩn]");
@@ -28,7 +37,7 @@
       if(epoch!==generation || !on)return;
       generation++; clearTimeout(timer);
       if(window.confirm(result+"\nCho phép bạn tự thực hiện lại thao tác này một lần trong 10 giây?")){
-        permit={target,type:e.type,until:Date.now()+10000};
+        permit={target,action,origin,type:e.type,until:Date.now()+10000};
       }
     }
     chrome.runtime.sendMessage({type:"guard-assess",text}).then(finish,()=>finish("Chưa thể xác minh."));

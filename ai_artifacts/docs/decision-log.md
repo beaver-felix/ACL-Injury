@@ -31,3 +31,7 @@ The consolidated branch follows the Go/DuckDB and ONNX architecture merged in `2
 ### D-20261202-02 — Preliminary C04 benchmark
 
 Member B authorized a fresh 18-case synthetic benchmark with AI-generated labels to proceed within the contest timeline. Freeze the dataset, evidence criteria, model, policy and protocol before the first run. Report it as preliminary. Two independent human annotations remain pending manual validation and do not block further implementation. See the [frozen protocol](../../evaluation/preliminary-protocol.md).
+
+### D-20261202-03 — Integrate upstream model switch
+
+Use the upstream GLiClass and SigLIP 2 architectures with pinned upstream revisions and a new bundle directory. Validate model identity, checksums and ONNX signatures during startup. Preserve Tesseract, fixture opt-in, text-only transport, consent-first extension and existing infrastructure security. Use upstream host context only if provided explicitly and keep scoped ad evidence separate from persistent page risk. The previous model and C04 measurements are historical; run a matched comparison on the exposed set and identify it as such.

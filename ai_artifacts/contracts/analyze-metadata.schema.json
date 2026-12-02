@@ -8,6 +8,7 @@
     "tab_id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$"},
     "frame_seq": {"type": "integer", "minimum": 0},
     "timestamp_ms": {"type": "integer", "minimum": 1},
+    "page_host": {"type": "string", "maxLength": 253, "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$"},
     "locale": {"enum": ["vi", "en"]},
     "surface_type": {"enum": ["chat", "email", "ad", "short_video", "webpage", "unknown"]},
     "dom_blocks": {

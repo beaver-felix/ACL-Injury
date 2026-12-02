@@ -51,8 +51,9 @@ async function setup() {
   async function load(blob){
     const current=++revision;
     const next=await createImageBitmap(blob);
-    if(current!==revision){next.close();return;}
+    if(current!==revision){next.close();return false;}
     bitmap?.close();bitmap=next;el("review").hidden=false;draw();
+    return true;
   }
   el("file").onchange=async()=>{
     const file=el("file").files[0];clearImage();
@@ -87,8 +88,7 @@ async function setup() {
         const [now]=await chrome.tabs.query({active:true,windowId:tab.windowId});
         if(now?.id!==tab.id || now.url!==tab.url)throw Error();
         clearImage();
-        await load(await (await fetch(image)).blob());
-        if(!bitmap)return;
+        if(!await load(await (await fetch(image)).blob()))return;
         capturedHost=new URL(tab.url).hostname;
         el("host-name").textContent=capturedHost;
         el("host-context").hidden=false;

@@ -53,6 +53,7 @@ const {once}=require('node:events');
         await page.getByRole('button',{name:'Phân tích'}).click();
         await page.getByText('Mô hình ONNX',{exact:false}).waitFor({timeout:20000});
         const multipart=await new Response(captured.data,{headers:{'content-type':captured.type}}).formData();
+        assert.equal(Object.hasOwn(JSON.parse(multipart.get('metadata')),'page_host'),false);
         const sent=await multipart.get('image').arrayBuffer();
         const dimensions=await page.evaluate(async data=>{
           const img=await createImageBitmap(new Blob([new Uint8Array(data)],{type:'image/jpeg'}));
@@ -79,9 +80,10 @@ const {once}=require('node:events');
     await page.goto('http://127.0.0.1:8081/synthetic-guard');
     await page.evaluate(()=>{
       window.attempts=0;
+      window.sentLabels=[];
       window.chrome={runtime:{
         onMessage:{addListener(callback){window.guardMessage=callback;}},
-        sendMessage:()=>Promise.resolve('Chưa đủ bằng chứng')
+        sendMessage:request=>{window.sentLabels.push(request.text);return Promise.resolve('Chưa đủ bằng chứng');}
       }};
       document.body.innerHTML='<form><input type="password"><button>Thanh toán</button></form>';
       document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();window.attempts++;});
@@ -97,6 +99,12 @@ const {once}=require('node:events');
     await button.click();
     await page.waitForFunction(()=>document.querySelector('button') && window.attempts===0);
     assert.equal(messages.length,2);
+    await page.locator('input').fill('synthetic-form-secret');
+    await page.locator('form').evaluate(form=>form.setAttribute('action','/changed-destination'));
+    await button.click();
+    assert.equal(await page.evaluate(()=>window.attempts),0);
+    assert.equal(messages.length,4);
+    assert.deepEqual(await page.evaluate(()=>window.sentLabels),['Thanh toán','Thanh toán']);
     await button.click();
     assert.equal(await page.evaluate(()=>window.attempts),1);
     console.log('PASS guard confirmation, no replay and one explicit form submit');

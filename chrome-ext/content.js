@@ -11,7 +11,7 @@
   const sensitiveField = /(?:otp|pin|cvv|card.?num|mật khẩu|mã xác nhận|số thẻ)/i;
   function destination(action, form){
     const raw = action?.getAttribute("formaction") || form?.getAttribute("action") || action?.getAttribute("href");
-    try { return raw ? new URL(raw, location.href).origin : location.origin; }
+    try { return raw ? new URL(raw, location.href).href : location.href; }
     catch { return ""; }
   }
   function intercept(e){

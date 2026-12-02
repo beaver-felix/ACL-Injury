@@ -59,6 +59,13 @@ CREDENTIAL_HANDOVER = re.compile(
 )
 
 
+PROTECTIVE_CODE_ADVICE = re.compile(
+    r"^(?:tuyet doi )?(?:khong|dung|khong nen) (?:chia se|gui|doc|cung cap) "
+    r"(?:ma otp|otp|ma xac thuc|ma dung mot lan|ma xac minh) "
+    r"cho (?:bat ky ai|nguoi la)(?: duoi moi hinh thuc| qua dien thoai)?[.!]?$"
+)
+
+
 def fold_vietnamese(text: str) -> str:
     normalized = unicodedata.normalize("NFD", text.casefold().replace("đ", "d"))
     return "".join(c for c in normalized if not unicodedata.combining(c))
@@ -591,11 +598,16 @@ class InferenceRuntime:
                 if best_risk < 0.76:
                     text_probs, best_risk = [0.24, 0.76, 0.0, 0.0, 0.0], 0.76
 
+        plain = fold_vietnamese(clean_full)
         generic_status = (
-            len(full_text.split()) < 6
-            and fold_vietnamese(full_text).startswith(("thong bao", "xem lai", "trang thai"))
+            len(clean_full.split()) < 6
+            and plain.startswith(("thong bao", "xem lai", "trang thai"))
+            and not _FAST_CUE_RE.search(clean_full)
         )
-        return text_probs, not generic_status or best_risk >= 0.62
+        # A standalone security reminder or generic notice supplies insufficient
+        # evidence to flag. Additional sentences still go through normal scoring.
+        insufficient = generic_status or PROTECTIVE_CODE_ADVICE.fullmatch(plain)
+        return text_probs, not insufficient
 
 
     def analyze_visual_regions(

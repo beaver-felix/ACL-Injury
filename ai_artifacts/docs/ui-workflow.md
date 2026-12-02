@@ -2,7 +2,7 @@
 
 The shared web and MV3 form accepts pasted text and image files. The MV3 popup adds active-tab screenshot capture and a tab-scoped verification gate. Review and crop are local. Consent resets when input changes. Submitting shows progress, textual evidence, suggested action, and model/fixture status. Users can retry or clear values. With the gate opt-in, the extension can send a reviewed action label only after a fresh confirmation. Continuing requires a new user action.
 
-The captured hostname is optional and unchecked by default. Toggling it clears the consent checkbox. The guard recognizes additional Vietnamese transfer and OTP cues, and any single retry permission applies only to the same submitter and destination origin.
+The captured hostname is optional and unchecked by default. Toggling it clears the consent checkbox. The guard recognizes additional Vietnamese transfer and OTP cues, and any single retry permission applies only to the same submitter and exact destination, checked locally.
 
 ## Historical proposal
 

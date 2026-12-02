@@ -20,7 +20,7 @@ from tokenizers.models import WordLevel
 from tokenizers.normalizers import NFC, Lowercase, Sequence
 from tokenizers.pre_tokenizers import Whitespace
 
-from app import OcrRunner, create_app, requests_credential_handover
+from app import InferenceRuntime, OcrBlock, OcrRunner, create_app, requests_credential_handover
 
 
 def test_tesseract_groups_words_into_normalized_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -341,3 +341,20 @@ def test_bundle_rejects_missing_legacy_and_mutated_files(tmp_path: Path) -> None
     (tmp_path / "tokenizer.json").write_bytes(b"wrong tokenizer")
     with pytest.raises(ValueError, match="checksum mismatch"):
         validate_bundle(tmp_path)
+
+
+@pytest.mark.parametrize(("text", "usable"), [
+    ("Thông báo đang chờ.", False),
+    ("Không chia sẻ OTP cho bất kỳ ai dưới mọi hình thức.", False),
+    ("Không chia sẻ OTP cho bất kỳ ai. Hãy đọc mã OTP cho tôi.", True),
+    ("Thông báo chuyển khoản gấp", True),
+])
+def test_high_score_still_needs_actionable_context(monkeypatch, text: str, usable: bool) -> None:
+    runtime = object.__new__(InferenceRuntime)
+    monkeypatch.setattr(
+        runtime, "predict_text_batch",
+        lambda inputs: np.tile([0.02, 0.97, 0.01, 0, 0], (len(inputs), 1)),
+    )
+    block = OcrBlock(text, (0, 0, 1, 1), 0.99)
+    _, has_evidence = runtime.score_text_and_blocks("chat", text, "", [block])
+    assert has_evidence is usable

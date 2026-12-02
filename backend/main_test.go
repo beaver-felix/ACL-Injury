@@ -131,3 +131,13 @@ func TestMonitorHealthLoadRestartAndSuperuserAlert(t *testing.T) {
 		t.Fatalf("expected 1 sent alert, got %+v", alerts)
 	}
 }
+
+func TestDemoProxyRejectsOversizedBodyBeforeForwarding(t *testing.T) {
+	h := newRouter(openTestStores(t), "fixture-secret-24-characters", time.Hour)
+	request := httptest.NewRequest(http.MethodPost, "/v1/analyze", bytes.NewReader(make([]byte, (2<<20)+(64<<10)+1)))
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized analysis returned %d", response.Code)
+	}
+}

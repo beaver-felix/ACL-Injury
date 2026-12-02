@@ -117,3 +117,15 @@ This is an implementation-assisted self-review of the consolidated diff against 
 No known locally actionable P0 or P1 implementation finding remains. Member B should review broader model false positives and abstention, real Chrome active-tab capture and host consent, public HTTPS/package configuration, and CPU capacity under representative traffic.
 
 The two-parent merge is `eecca492398971c48634819be6d7565e812bfe4a`. The subsequent evidence and guard regression fix is `3019d8167167d9c6762af59be75afd718f7161ca`. The consolidated destination remains [PR #3](https://github.com/beaver-felix/ACL-Injury/pull/3).
+
+## Final targeted review remediation
+
+Original review ecf045beee9df8b866bdd9f5ac820f6e25226add identified two P1 defects and one P2 missed by the prior self-review. The earlier statement that no P1 remained is superseded by this review.
+
+| Finding | Fix | Verification |
+|---|---|---|
+| P1-01 | Restore ImageNet ONNX input, keep the wrapper conversion exactly once. Update export sanity inputs. No model re-export. | Pinned processor parity across nine full/crop tensors, max error 5.96e-8 within 5e-7. CPU inference and unchanged model hashes. |
+| P1-02 | Explicit surface independent of hostname consent. Evaluate grounded blocks before suppressing webpage badges. | 24 real endpoint cases spanning chat/webpage, host absent/present and image/mixed. OTP handover flags, benign contexts remain unflagged. |
+| P2-01 | Resolve destinations through href/action/formAction and document base semantics, including effective target. | 11 Chromium synthetic scenarios, destination changes require new permission and unchanged retry passes once. |
+
+Full regression covered Go race/vet, root tests, inference tests, fixture three-service smoke, real CPU Compose build/startup, Chromium smoke, JS/Bash, schemas/docs and whitespace. The old fixture graph expected a different normalization boundary, so its graph now converts the production input into its original synthetic pixel space while retaining its assertions. The corrected C04 matched comparison is documented in evaluation/README.md. Remaining human toolbar capture, public HTTPS and independent labels remain manual/external acceptance items.

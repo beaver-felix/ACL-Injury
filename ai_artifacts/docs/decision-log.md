@@ -35,3 +35,7 @@ Member B authorized a fresh 18-case synthetic benchmark with AI-generated labels
 ### D-20261202-03 — Integrate upstream model switch
 
 Use the upstream GLiClass and SigLIP 2 architectures with pinned upstream revisions and a new bundle directory. Validate model identity, checksums and ONNX signatures during startup. Preserve Tesseract, fixture opt-in, text-only transport, consent-first extension and existing infrastructure security. Use upstream host context only if provided explicitly and keep scoped ad evidence separate from persistent page risk. The previous model and C04 measurements are historical; run a matched comparison on the exposed set and identify it as such.
+
+### D-20261202-04 — Targeted review remediation
+
+The reviewed head ecf045b had a double-normalization mismatch, hostname-dependent warning loss and relative destination permit drift. Restore the ImageNet ONNX input contract with the existing graph, retain explicit surface independent of optional host consent, and resolve destinations using effective DOM navigation properties. Model files remain byte-identical. Reuse C04 only as a matched regression.

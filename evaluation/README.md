@@ -90,3 +90,11 @@ vision-api/inference/.venv/bin/python evaluation/run.py \
   --images-dir evaluation/fixtures/final-preliminary \
   --output /tmp/scamlens-upstream-regression.json
 ```
+
+## Targeted review correction
+
+The reviewed ecf045b pipeline applied SigLIP normalization before an ONNX wrapper that expected ImageNet-normalized input. The correction restores that graph input contract. The graph, model revisions and SHA-256 hashes remain unchanged. Nine full-image/crop tensors matched the pinned official processor at the equivalent backbone boundary with max absolute error 5.96e-8 (tolerance 5e-7). Letterbox geometry remains an application choice. See preprocessing-parity.json.
+
+Twenty-four real CPU HTTP combinations covered the identical OTP request image, protective advice and legitimate login notice, chat/webpage, omitted/neutral host, and image/mixed inputs. All passed. Eleven Chromium destination scenarios covered base URI, anchor, form action, submitter formaction, frame target, default actions and single-use retries.
+
+The corrected matched C04 run retains TP/FP/FN/TN 9/1/0/5, precision 90%, recall 100%, F1 94.74%, FPR 16.67%, abstention 5.56% and 18/18 valid responses. Median/p95 were 489.83/637.49 ms versus historical 480.65/777.03 ms. Ambiguous outcomes remain two LOW and one UNKNOWN. final-13 remains the benign false positive. No thresholds were tuned against this reused set. AI-generated labels and prior exposure limit the evidence. See targeted-results.json, targeted-freeze.sha256 and otp-regression-results.json.

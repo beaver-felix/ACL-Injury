@@ -28,3 +28,5 @@ State machine: `idle -> review -> analyzing -> result|error`; capture/validation
 
 ## Acceptance
 Capture and preview real tab, crop removes off-area content in network payload; text scan from both clients; no network before consent; result/high/medium/low/unknown; error for unsupported tab/image, timeout, 429, invalid response; close/reopen clean; keyboard access, labels, focus, no overflow; inspect DevTools payload and logs using synthetic data. Demo page links extension ZIP and installation instructions; sample buttons fill input only, not auto-submit.
+
+Retry permits resolve anchor and form URLs through DOM properties and document.baseURI, including submitter formaction. Empty form actions use the current document URL. Effective frame targets also participate in permit matching. Host sharing never selects the content surface.

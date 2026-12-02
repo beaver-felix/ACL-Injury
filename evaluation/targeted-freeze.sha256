@@ -1,0 +1,3 @@
+d84fcc9ba158a79d3ea1a59b414d766e919f9765b164fdff872c95919dcf9b81  vision-api/inference/app.py
+725106dcfd3adb893dae111a00faba9a941a4e0df7216f7648bc102b413ce74d  vision-api/main.go
+337cafe839390637088b3d205cb8094d45064a2205ad8ebad0eef67e2d704cac  evaluation/upstream-model-bundle.json

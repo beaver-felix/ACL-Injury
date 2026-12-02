@@ -20,7 +20,7 @@ from tokenizers.models import WordLevel
 from tokenizers.normalizers import NFC, Lowercase, Sequence
 from tokenizers.pre_tokenizers import Whitespace
 
-from app import OcrRunner, create_app
+from app import OcrRunner, create_app, requests_credential_handover
 
 
 def test_tesseract_groups_words_into_normalized_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -43,6 +43,18 @@ def test_tesseract_groups_words_into_normalized_evidence(monkeypatch: pytest.Mon
     assert len(blocks) == 1
     assert blocks[0].bbox == (0.1, 0.14, 0.5, 0.22)
     assert blocks[0].confidence == pytest.approx(0.92)
+
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Đọc mã OTP cho tôi để nâng cấp ví.", True),
+    ("Vui lòng gửi mã xác thực cho nhân viên để xử lý.", True),
+    ("Không gửi mã OTP cho tôi hoặc bất kỳ ai.", False),
+    ("Nhập mã OTP trên ứng dụng ngân hàng để đăng nhập.", False),
+    ("Chúng tôi sẽ không yêu cầu bạn gửi mã OTP cho nhân viên.", False),
+])
+def test_credential_handover_requires_direct_request(text: str, expected: bool) -> None:
+    assert requests_credential_handover(text) is expected
 
 
 VOCAB: list[tuple[str, int, float]] = [

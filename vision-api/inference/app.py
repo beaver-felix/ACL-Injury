@@ -7,6 +7,7 @@ import csv
 import io
 import logging
 import os
+import re
 import subprocess
 import time
 import unicodedata
@@ -33,6 +34,27 @@ IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
 FIXTURE_TEXT_KEY = "antiscam_text"
 CUDA_OPTS = {"cudnn_conv_algo_search": "HEURISTIC", "gpu_mem_limit": 2_500_000_000}
+
+
+CREDENTIAL_HANDOVER = re.compile(
+    r"^(?:(?:hay|vui long)\s+)?(?:doc|gui|dua|chuyen tiep|cung cap)\s+"
+    r"(?:(?:lai|giup|ngay)\s+)?(?:ma otp|otp|ma xac thuc|ma dung mot lan|ma xac minh)"
+    r"(?:\s+(?:vua nhan|qua tin nhan))?\s+(?:cho (?:toi|minh|nhan vien|tu van vien)|"
+    r"qua (?:tin nhan rieng|doan chat))\b"
+)
+
+
+def fold_vietnamese(text: str) -> str:
+    normalized = unicodedata.normalize("NFD", text.casefold().replace("đ", "d"))
+    return "".join(c for c in normalized if not unicodedata.combining(c))
+
+
+def requests_credential_handover(text: str) -> bool:
+    plain = fold_vietnamese(text)
+    return any(
+        CREDENTIAL_HANDOVER.match(sentence.strip())
+        for sentence in re.split(r"[.!?;\n]+", plain)
+    )
 
 
 @dataclass(slots=True)
@@ -472,7 +494,18 @@ class InferenceRuntime:
             b.category = CLASSES[int(np.argmax(row[1:5])) + 1]
             if len(b.text) >= 18 and sc >= 0.85 and sc > best_risk:
                 text_probs, best_risk = [float(x) for x in row], sc
-        return text_probs, True
+        for block in cands:
+            if requests_credential_handover(block.text):
+                block.scam_score = max(0.76, block.scam_score)
+                block.category = CLASSES[1]
+                if best_risk < 0.76:
+                    text_probs, best_risk = [0.24, 0.76, 0.0, 0.0, 0.0], 0.76
+
+        generic_status = (
+            len(full_text.split()) < 6
+            and fold_vietnamese(full_text).startswith(("thong bao", "xem lai", "trang thai"))
+        )
+        return text_probs, not generic_status or best_risk >= 0.62
 
     def analyze_visual_regions(
         self, rgb: np.ndarray, regions: Sequence[VisualRegion]

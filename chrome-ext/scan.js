@@ -74,7 +74,7 @@ async function setup() {
     try {
       const blob=bitmap?await new Promise(resolve=>el("preview").toBlob(resolve,"image/jpeg",0.83)):null;
       if(bitmap&&!blob)throw Error("Không tạo được ảnh.");
-      status(await assess(extension?LOCAL_BACKEND:"",text,blob,el("include-host").checked?capturedHost:""));
+      status(await assess(extension?LOCAL_BACKEND:"",text,blob,el("include-host").checked?capturedHost:"",capturedHost?"webpage":"chat"));
     }catch(err){status("Chưa có kết luận. "+err.message+" Bạn có thể thử lại.");}
     finally{el("inputs").disabled=false;}
   };

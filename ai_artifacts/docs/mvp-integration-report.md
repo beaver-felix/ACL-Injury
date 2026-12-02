@@ -129,3 +129,11 @@ Original review ecf045beee9df8b866bdd9f5ac820f6e25226add identified two P1 defec
 | P2-01 | Resolve destinations through href/action/formAction and document base semantics, including effective target. | 11 Chromium synthetic scenarios, destination changes require new permission and unchanged retry passes once. |
 
 Full regression covered Go race/vet, root tests, inference tests, fixture three-service smoke, real CPU Compose build/startup, Chromium smoke, JS/Bash, schemas/docs and whitespace. The old fixture graph expected a different normalization boundary, so its graph now converts the production input into its original synthetic pixel space while retaining its assertions. The corrected C04 matched comparison is documented in evaluation/README.md. Remaining human toolbar capture, public HTTPS and independent labels remain manual/external acceptance items.
+
+## Final popup hotfix and authorized merge
+
+Member B authorized merging PR #3 after the popup fix and exact-head CI. Reviewed baseline 68f4058 exposed that the popup omitted the explicit surface argument. A captured tab now uses webpage whether host sharing is enabled or disabled. Pasted text uses chat. Host disclosure remains opt-in, and crop or hostname edits clear consent.
+
+The actual popup-to-adapter Chromium test captures outgoing FormData with synthetic screenshot and response dependencies. It checks webpage without host, webpage with the approved host, host omission after disabling, crop consent reset, and pasted chat. CI now runs all inference pytest modules (including deterministic SigLIP preprocessing tests), the 11-scenario destination suite and the new popup suite using pinned Playwright. The official-processor numerical parity and real CPU model evidence remain separately recorded in evaluation/. C04 model and metric provenance remain unchanged.
+
+Pending after merge are human toolbar/ZIP testing, public HTTPS and external E2E, deployment CPU/RAM validation, independent human C04 labels and submission materials. This authorized merge does not close those acceptance items.

@@ -52,3 +52,7 @@ README source required: exact local run/build/Docker commands, production URL, a
 - [ ] Confirm production ingress, resources, exact revision and extension host configuration.
 
 - [x] Targeted SigLIP normalization parity, real endpoint hostname/OTP matrix and Chromium effective-destination guard regression.
+
+- [x] Popup capture uses webpage with hostname on or off; pasted text uses chat. Crop and host changes revoke consent.
+- [x] Mandatory CI includes deterministic SigLIP preprocessing, destination guard and popup request coverage.
+- [ ] Human Chrome toolbar/ZIP, public HTTPS and external E2E, deployed CPU/RAM, independent C04 labels and final submission materials.

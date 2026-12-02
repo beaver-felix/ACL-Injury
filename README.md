@@ -24,6 +24,7 @@ Cài extension tại `chrome://extensions` bằng **Developer mode → Load unpa
 - Để triển khai, đặt reverse proxy HTTPS trước cổng loopback 8081, bật giới hạn lưu lượng và kích thước request, cấp secret ngẫu nhiên từ kho secrets, kiểm tra health và chạy lại các ca synthetic. Giữ gateway và sidecar trong mạng riêng. Đặt `EXTENSION_ORIGIN` thành origin HTTPS mà người dùng truy cập, không kèm đường dẫn. Mở lại Compose rồi tải `/downloads/extension.zip` để nhận đúng origin và quyền host giới hạn theo cấu hình. Bản local mặc định trỏ đến `http://127.0.0.1:8081`.
 - Có thể dùng biến `MODELS_DIR` để trỏ Compose đến một bundle đã export riêng. Dừng bằng `docker compose down`. Để rollback, giữ image tag/digest của lần triển khai trước, thư mục model cũ và backup DuckDB. Khôi phục theo cùng revision và kiểm tra health, phân tích text và ảnh.
 - [Hợp đồng API](ai_artifacts/docs/api-contracts.md), [đánh giá](evaluation/README.md), [báo cáo tích hợp](ai_artifacts/docs/mvp-integration-report.md).
+- [Hồ sơ phát hành và kiểm tra từ mạng ngoài](submission/README.md).
 
 ## Kiểm tra
 
@@ -51,6 +52,6 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/tmp/browser/chromium" PLAYWRIGHT_MODULE="$PWD/tmp
 
 ## Nguồn và quyền sử dụng
 
-- Model tải ở hai revision ghim trong bundle. Các tệp ONNX được export local. Model và dữ liệu huấn luyện có nguồn và điều khoản ở tài liệu của nhà phát hành. [GLiClass](https://huggingface.co/knowledgator/gliclass-multilang-mini) · [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224)
+- Model tải ở hai revision ghim trong bundle và export ONNX tại máy triển khai. ZIP nguồn gồm mã export và hướng dẫn. Trọng số và cache tải riêng từ nhà phát hành. Cả hai model card khai báo Apache-2.0. [GLiClass](https://huggingface.co/knowledgator/gliclass-multilang-mini/tree/0bd888b6c3ef9fca5f0a9d407bddfbbc7623486b) · [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224/tree/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2)
 - Tesseract và dữ liệu ngôn ngữ 4.1.0 dùng Apache-2.0. RapidOCR là lựa chọn chạy trực tiếp. Phiên bản dependency Go và Python nằm trong các manifest và lockfile. [Tesseract](https://github.com/tesseract-ocr/tesseract) · [Language packs](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0) · [RapidOCR](https://github.com/RapidAI/RapidOCR)
 - Bản tích hợp kế thừa prototype A00, schema B00 và stack Go/ONNX đã merge. Codex hỗ trợ triển khai, kiểm thử và tạo ca tổng hợp. Dữ liệu đánh giá và ảnh mẫu được tạo cho dự án, với nhãn tổng hợp do AI tạo. Ứng dụng không gửi yêu cầu phân tích đến nhà cung cấp AI bên ngoài.

@@ -1,4 +1,5 @@
 """Real endpoint matrix using identical synthetic pixels and explicit surface metadata."""
+import argparse
 import io
 import json
 import time
@@ -8,7 +9,11 @@ from pathlib import Path
 import httpx
 from PIL import Image, ImageDraw, ImageFont
 
-font = ImageFont.truetype("/usr/share/fonts/noto/NotoSans-Regular.ttf", 30)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--font", default="/usr/share/fonts/noto/NotoSans-Regular.ttf")
+parser.add_argument("--output", type=Path, default=Path("evaluation/otp-regression-results.json"))
+args = parser.parse_args()
+font = ImageFont.truetype(args.font, 30)
 results = []
 with httpx.Client(timeout=20) as client:
     for text, risky in [
@@ -41,5 +46,5 @@ with httpx.Client(timeout=20) as client:
                         assert any(d.get("ocr_text_anchor") for d in data["directives"])
                     results.append(dict(text=text, surface=surface, host=host, mixed=mixed,
                                         verdict=data["verdict"], evidence=data["directives"]))
-Path("evaluation/otp-regression-results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False)+"\n")
+args.output.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 print("PASS", len(results), "real CPU OTP endpoint combinations")

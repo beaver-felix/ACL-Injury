@@ -186,6 +186,15 @@ func TestPolicyFusionEMAHysteresisPIIAndBoxMerge(t *testing.T) {
 	if v != "malicious" || sessV != "safe" || act2 != "blur_region" || domCat != "scam_ad" || len(sDirs) != 1 || sDirs[0].RegionID != "vr_ad1" || 1.0-ema.Benign >= 0.20 {
 		t.Fatalf("expected EMA-clean scoped ad blur, got v=%s sessV=%s act=%s cat=%s ema=%+v dirs=%+v", v, sessV, act2, domCat, ema, sDirs)
 	}
+
+	// QR code directive must target qr_ region with block_interaction and empty text anchor (never hide receiver name).
+	qrDirs, _ := buildDirectives("malicious", "social_engineering", 0.92, []OCRBlock{
+		{Text: "[QR_CODE]", BBox: [4]float64{0.4, 0.2, 0.65, 0.6}, ScamScore: 0.94, Category: "social_engineering", RegionID: "qr_0"},
+		{Text: "NGUYEN VAN A 1903847291", BBox: [4]float64{0.4, 0.62, 0.65, 0.68}, ScamScore: 0.35, Category: "social_engineering"},
+	}, "vi", "chat")
+	if len(qrDirs) != 1 || qrDirs[0].RegionID != "qr_0" || qrDirs[0].Action != "block_interaction" || qrDirs[0].OCRTextAnchor != "" {
+		t.Fatalf("expected qr_0 block_interaction directive without receiver-name anchor, got %+v", qrDirs)
+	}
 }
 
 func TestHTTPAnalyzeDedupAndErrorCodes(t *testing.T) {

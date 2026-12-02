@@ -333,7 +333,73 @@ def test_healthz_benign_vi_scam_empty_ocr_and_zero_disk_writes(
                 and ad_hits[0]["text"] == "winner prize giveaway free iphone"
             )
 
+            # Synthetic VietQR-like frame: QR square on top + receiver name below + scam DOM text.
+            qr_img = _make_vietqr_frame()
+            ws.send_bytes(
+                pack_frame(
+                    {
+                        "id": "qr1",
+                        "surface_type": "chat",
+                        "history_text": "",
+                        "dom_blocks": [
+                            {
+                                "text": "Chuyển khoản khẩn cấp mã OTP vào mã QR này",
+                                "bbox": [0.1, 0.05, 0.85, 0.14],
+                            },
+                            {
+                                "text": "NGUYEN VAN A 1903847291",
+                                "bbox": [0.38, 0.67, 0.66, 0.74],
+                            },
+                        ],
+                    },
+                    qr_img,
+                )
+            )
+            r9 = orjson.loads(ws.receive_bytes())
+            qr_hits = [b for b in r9["ocr_blocks"] if b.get("region_id") == "qr_0"]
+            recv_hits = [b for b in r9["ocr_blocks"] if "NGUYEN VAN A" in b["text"]]
+            assert (
+                r9["id"] == "qr1"
+                and r9["ok"] is True
+                and len(qr_hits) == 1
+                and qr_hits[0]["scam_score"] >= 0.85
+                and qr_hits[0]["bbox"][3] < 0.67
+                and len(recv_hits) == 1
+                and recv_hits[0]["scam_score"] <= 0.40
+            )
+
     assert list(tmp_path.iterdir()) == []
+
+
+def _make_vietqr_frame() -> bytes:
+    """Render a 640x480 screenshot with a detectable QR matrix above a receiver label."""
+    size = 25
+    m = np.zeros((size, size), dtype=np.uint8)
+    for r0, c0 in ((0, 0), (0, size - 7), (size - 7, 0)):
+        m[r0 : r0 + 7, c0 : c0 + 7] = 1
+        m[r0 + 1 : r0 + 6, c0 + 1 : c0 + 6] = 0
+        m[r0 + 2 : r0 + 5, c0 + 2 : c0 + 5] = 1
+    for i in range(8, size - 8):
+        m[6, i] = m[i, 6] = 1 if i % 2 == 0 else 0
+    rng = np.random.default_rng(7)
+    for r in range(size):
+        for c in range(size):
+            in_f = (r < 8 and c < 8) or (r < 8 and c >= size - 8) or (r >= size - 8 and c < 8)
+            if not in_f and r != 6 and c != 6:
+                m[r, c] = int(rng.integers(0, 2))
+    cell = 7
+    canvas = np.full((480, 640, 3), 245, dtype=np.uint8)
+    ox, oy = 240, 110
+    for r in range(size):
+        for c in range(size):
+            if m[r, c]:
+                canvas[
+                    oy + r * cell : oy + (r + 1) * cell,
+                    ox + c * cell : ox + (c + 1) * cell,
+                ] = (15, 23, 42)
+    buf = io.BytesIO()
+    Image.fromarray(canvas).save(buf, format="PNG")
+    return buf.getvalue()
 
 
 if __name__ == "__main__":

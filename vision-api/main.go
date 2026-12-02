@@ -86,6 +86,7 @@ type FrameMetadata struct {
 	TimestampMs   int64          `json:"timestamp_ms"`
 	SurfaceType   string         `json:"surface_type"`
 	Locale        string         `json:"locale"`
+	PageHost      string         `json:"page_host,omitempty"`
 	DOMBlocks     []DOMBlock     `json:"dom_blocks,omitempty"`
 	VisualRegions []VisualRegion `json:"visual_regions,omitempty"`
 }
@@ -405,19 +406,118 @@ func safeAnchor(text string) string {
 	return s
 }
 
+var (
+	trustedHostSuffixes = []string{
+		"google.com", "github.com", "githubusercontent.com", "stackoverflow.com", "wikipedia.org",
+		"microsoft.com", "apple.com", "paypal.com", "amazon.com", "netflix.com", "spotify.com",
+		"shopee.vn", "lazada.vn", "tiki.vn", "thegioididong.com", "fptshop.com.vn",
+		"vnexpress.net", "tuoitre.vn", "thanhnien.vn", "dantri.com.vn", "bbc.com", "reuters.com",
+		"vietcombank.com.vn", "techcombank.com.vn", "bidv.com.vn", "mbbank.com.vn",
+		"acb.com.vn", "vpbank.com.vn", "tpb.vn", "momo.vn", "zalopay.vn",
+		"localhost", "127.0.0.1",
+	}
+	brandTokens = []string{
+		"paypal", "vietcombank", "techcombank", "bidv", "mbbank", "vpbank",
+		"momo", "zalopay", "vneid", "icloud", "microsoft", "appleid", "dhl", "usps", "vnpost",
+	}
+	phishHostTokens = []string{
+		"verify", "login", "secure", "unlock", "suspend", "account", "xacminh", "baomat",
+		"hoantien", "trungthuong", "nhanthuong", "capnhat",
+	}
+	reIPv4Host = regexp.MustCompile(`^\d{1,3}(?:\.\d{1,3}){3}$`)
+)
+
+func normalizeHost(raw string) string {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	h = strings.TrimPrefix(h, "https://")
+	h = strings.TrimPrefix(h, "http://")
+	if idx := strings.IndexAny(h, "/:?#"); idx >= 0 {
+		h = h[:idx]
+	}
+	return truncateRunes(strings.Trim(h, "."), 128)
+}
+
+func isTrustedHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	for _, suf := range trustedHostSuffixes {
+		if host == suf || strings.HasSuffix(host, "."+suf) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSuspiciousHost(host string) bool {
+	if host == "" || isTrustedHost(host) {
+		return false
+	}
+	if strings.Contains(host, "xn--") {
+		return true
+	}
+	if reIPv4Host.MatchString(host) && !strings.HasPrefix(host, "127.") && !strings.HasPrefix(host, "192.168.") && !strings.HasPrefix(host, "10.") {
+		return true
+	}
+	for _, brand := range brandTokens {
+		if strings.Contains(host, brand) {
+			return true
+		}
+	}
+	if strings.Count(host, "-") >= 2 {
+		for _, tok := range phishHostTokens {
+			if strings.Contains(host, tok) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func applyDomainPrior(s CategoryScores, surface, pageHost string) CategoryScores {
+	if pageHost == "" || surface == "chat" || surface == "email" || surface == "short_video" || surface == "ad" {
+		return s
+	}
+	if isTrustedHost(pageHost) {
+		// Trusted first-party webpages (banks, docs, news, e-commerce) require much stronger
+		// evidence before raising non-ad scam verdicts; targeted ad regions stay unaffected.
+		v := [5]float64{
+			min(1.0, s.Benign+0.25),
+			s.SocialEngineering * 0.40,
+			s.ScamEmail * 0.30,
+			s.ScamAd * 0.70,
+			s.ScamVideo * 0.50,
+		}
+		return norm5(v)
+	}
+	if isSuspiciousHost(pageHost) && (1.0-s.Benign) >= 0.35 {
+		v := [5]float64{
+			s.Benign * 0.55,
+			s.SocialEngineering * 1.25,
+			s.ScamEmail*1.35 + 0.12,
+			s.ScamAd,
+			s.ScamVideo,
+		}
+		return norm5(v)
+	}
+	return s
+}
+
 func fuseScores(vision, text [5]float64, surface string, hasOCR bool) CategoryScores {
 	if !hasOCR {
 		return norm5(vision)
 	}
-	wV, wT := 0.25, 0.75
+	wV, wT := 0.20, 0.80
 	switch surface {
-	case "chat", "email", "webpage":
+	case "chat", "email":
 		wV, wT = 0.20, 0.80
+	case "webpage":
+		wV, wT = 0.15, 0.85
 	case "ad", "short_video":
-		wV, wT = 0.55, 0.45
+		wV, wT = 0.45, 0.55
 	}
-	if surface == "webpage" && (1.0-cleanProb(text[0])) < 0.25 {
-		wV, wT = 0.10, 0.90
+	if surface == "webpage" && (1.0-cleanProb(text[0])) < 0.35 {
+		wV, wT = 0.05, 0.95
 	}
 	var out [5]float64
 	for i := range out {
@@ -455,7 +555,7 @@ func nextVerdict(risk float64, prev string) string {
 		}
 		return "malicious"
 	case "suspicious":
-		if risk >= 0.76 {
+		if risk >= 0.78 {
 			return "malicious"
 		}
 		if risk < 0.45 {
@@ -463,10 +563,10 @@ func nextVerdict(risk float64, prev string) string {
 		}
 		return "suspicious"
 	default:
-		if risk >= 0.76 {
+		if risk >= 0.78 {
 			return "malicious"
 		}
-		if risk >= 0.62 {
+		if risk >= 0.64 {
 			return "suspicious"
 		}
 		return "safe"
@@ -537,18 +637,21 @@ func buildDirectives(verdict, domCat string, risk float64, blocks []OCRBlock, lo
 	if locale == "vi" {
 		expl = entry[2]
 	}
-	if action == "badge_warn" && surface == "webpage" && risk < 0.72 {
+	if action == "badge_warn" && surface == "webpage" && risk < 0.76 {
 		return []Directive{}, "none"
 	}
 
 	var regs []boxRegion
 	if len(blocks) == 0 {
+		if surface == "webpage" && risk < 0.85 {
+			return []Directive{}, "none"
+		}
 		regs = []boxRegion{{bbox: [4]float64{0.05, 0.05, 0.95, 0.95}, conf: risk}}
 	} else {
 		for _, b := range blocks {
-			minScore := 0.75
+			minScore := 0.76
 			if b.RegionID != "" {
-				minScore = 0.65
+				minScore = 0.75
 			}
 			if b.ScamScore >= minScore {
 				box := b.BBox
@@ -562,11 +665,13 @@ func buildDirectives(verdict, domCat string, risk float64, blocks []OCRBlock, lo
 			ranked := append([]OCRBlock(nil), blocks...)
 			sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].ScamScore > ranked[j].ScamScore })
 			if ranked[0].ScamScore < 0.55 {
-				if surface == "webpage" && risk < 0.78 {
+				if surface == "webpage" {
 					return []Directive{}, "none"
 				}
 				action, ttl = "badge_warn", 6000
 				regs = []boxRegion{{bbox: [4]float64{0.05, 0.05, 0.95, 0.95}, conf: risk}}
+			} else if surface == "webpage" && ranked[0].ScamScore < 0.68 {
+				return []Directive{}, "none"
 			} else {
 				u, anc, rid := ranked[0].BBox, safeAnchor(ranked[0].Text), ranked[0].RegionID
 				if rid == "" && len(ranked) > 1 && ranked[1].RegionID == "" && ranked[1].ScamScore >= 0.55 && shouldMerge(u, ranked[1].BBox) {
@@ -625,12 +730,62 @@ func buildDirectives(verdict, domCat string, risk float64, blocks []OCRBlock, lo
 	return dirs, action
 }
 
-func evaluatePolicy(prev SessionState, inf InferResponse, meta FrameMetadata) (string, string, string, float64, CategoryScores, []Directive, []string) {
-	ema := updateEMA(prev, fuseScores(inf.VisionProbs, inf.TextProbs, meta.SurfaceType, inf.HasOCRText), meta.TimestampMs)
+func buildScopedAdDirectives(blocks []OCRBlock, locale string) ([]Directive, float64) {
+	var hits []OCRBlock
+	for _, b := range blocks {
+		if b.RegionID != "" && b.ScamScore >= 0.78 {
+			hits = append(hits, b)
+		}
+	}
+	if len(hits) == 0 {
+		return nil, 0
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].ScamScore > hits[j].ScamScore })
+	if len(hits) > 12 {
+		hits = hits[:12]
+	}
+	entry := explanations[[2]string{"scam_ad", "malicious"}]
+	reason, expl := entry[0], entry[1]
+	if locale == "vi" {
+		expl = entry[2]
+	}
+	dirs := make([]Directive, 0, len(hits))
+	for _, b := range hits {
+		var idBuf [8]byte
+		_, _ = rand.Read(idBuf[:])
+		cat := b.Category
+		if cat == "" || cat == "benign" {
+			cat = "scam_ad"
+		}
+		dirs = append(dirs, Directive{
+			DirectiveID: "dir_" + hex.EncodeToString(idBuf[:]), Action: "blur_region", Severity: "high",
+			Category: cat, Confidence: clamp(b.ScamScore, 0, 1), BBox: b.BBox, RegionID: b.RegionID,
+			OCRTextAnchor: safeAnchor(b.Text), ReasonCode: reason, HumanExplanation: expl,
+			AllowOverride: true, TTLMs: 15000,
+		})
+	}
+	return dirs, clamp(hits[0].ScamScore, 0, 1)
+}
+
+func evaluatePolicy(prev SessionState, inf InferResponse, meta FrameMetadata) (string, string, string, string, float64, CategoryScores, []Directive, []string) {
+	fused := applyDomainPrior(fuseScores(inf.VisionProbs, inf.TextProbs, meta.SurfaceType, inf.HasOCRText), meta.SurfaceType, meta.PageHost)
+	ema := updateEMA(prev, fused, meta.TimestampMs)
 	risk := clamp(1.0-ema.Benign, 0, 1)
-	verdict := nextVerdict(risk, prev.LastVerdict)
+	sessionVerdict := nextVerdict(risk, prev.LastVerdict)
+	verdict := sessionVerdict
 	domCat := dominantCategory(verdict, ema)
 	dirs, action := buildDirectives(verdict, domCat, risk, inf.OCRBlocks, meta.Locale, meta.SurfaceType)
+	if verdict == "safe" {
+		if adDirs, adRisk := buildScopedAdDirectives(inf.OCRBlocks, meta.Locale); len(adDirs) > 0 {
+			// Emit targeted ad-slot blurs without polluting page-level EMA or sessionVerdict.
+			dirs, action, domCat, risk = adDirs, "blur_region", "scam_ad", adRisk
+			if adRisk >= 0.82 {
+				verdict = "malicious"
+			} else {
+				verdict = "suspicious"
+			}
+		}
+	}
 	excerpts := append([]string(nil), prev.RecentExcerpts...)
 	if s := truncateRunes(strings.Join(strings.Fields(scrubPII(inf.OCRFullText)), " "), 160); s != "" {
 		excerpts = append(excerpts, s)
@@ -638,7 +793,7 @@ func evaluatePolicy(prev SessionState, inf InferResponse, meta FrameMetadata) (s
 	if len(excerpts) > 3 {
 		excerpts = append([]string(nil), excerpts[len(excerpts)-3:]...)
 	}
-	return verdict, action, domCat, risk, ema, dirs, excerpts
+	return verdict, sessionVerdict, action, domCat, risk, ema, dirs, excerpts
 }
 
 func padBox(b [4]float64, p float64) [4]float64 {
@@ -1131,9 +1286,9 @@ func (g *gateway) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	verdict, action, domCat, risk, ema, dirs, excerpts := evaluatePolicy(prev, inf, meta)
+	verdict, sessionVerdict, action, domCat, risk, ema, dirs, excerpts := evaluatePolicy(prev, inf, meta)
 	g.store.Put(meta.SessionID, meta.TabID, SessionState{
-		meta.FrameSeq, meta.TimestampMs, dhash, domHash, true, meta.SurfaceType, verdict, ema, excerpts, dirs,
+		meta.FrameSeq, meta.TimestampMs, dhash, domHash, true, meta.SurfaceType, sessionVerdict, ema, excerpts, dirs,
 	})
 	writeJSON(w, 200, AnalyzeResponse{
 		reqID, meta.SessionID, meta.TabID, meta.FrameSeq, verdict, action, domCat, risk,
@@ -1169,6 +1324,7 @@ func parseMetadata(raw []byte, nowMs int64) (FrameMetadata, error) {
 	if m.Locale != "en" && m.Locale != "vi" {
 		return FrameMetadata{}, errors.New("invalid locale")
 	}
+	m.PageHost = normalizeHost(m.PageHost)
 	if len(m.DOMBlocks) > 24 {
 		m.DOMBlocks = m.DOMBlocks[:24]
 	}

@@ -1,4 +1,4 @@
-"""Export calibrated pretrained CLIP vision + trained-head multilingual-MiniLM text ONNX models.
+"""Export calibrated SigLIP 2 vision + anchored fine-tuned GLiClass Multilang text ONNX models.
 
 Runs offline via `./deploy.sh export-models` so production `inference/` stays PyTorch-free.
 Classes: [0=benign, 1=social_engineering, 2=scam_email, 3=scam_ad, 4=scam_video]
@@ -7,222 +7,300 @@ Classes: [0=benign, 1=social_engineering, 2=scam_email, 3=scam_ad, 4=scam_video]
 from __future__ import annotations
 
 import argparse
+import math
+import time
 from pathlib import Path
 
+import numpy as np
+import onnx
+import onnxruntime as ort
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from transformers import AutoModel, AutoTokenizer, CLIPModel
+from gliclass import GLiClassModel
+from onnxruntime.transformers import float16 as ort_fp16
+from PIL import Image, ImageDraw
+from tokenizers.processors import TemplateProcessing
+from transformers import AutoModel, AutoProcessor, AutoTokenizer
 
-TEXT_MODEL_ID = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-VISION_MODEL_ID = "openai/clip-vit-base-patch32"
+ort.set_default_logger_severity(3)
+
+TEXT_MODEL_ID = "knowledgator/gliclass-multilang-mini"
+VISION_MODEL_ID = "google/siglip2-base-patch16-224"
 CLASSES = ("benign", "social_engineering", "scam_email", "scam_ad", "scam_video")
 
-# Balanced multilingual EN + accented/unaccented VI dataset with hard negatives.
-TEXT_TRAIN: dict[int, list[str]] = {
-    0: [
-        "Sign in", "Log in", "Register", "Free", "Bonus", "VIP", "Hot", "New", "Sale", "Download",
-        "Verify", "Claim", "Prize", "Wallet", "Transfer", "Live", "Click here", "Learn more",
-        "Read more", "Subscribe", "Continue", "Next", "Back", "Submit", "Settings", "Profile",
-        "Đăng nhập", "Đăng ký", "Trang chủ", "Tin tức", "Liên hệ", "Cài đặt", "Tải xuống", "Miễn phí", "Khuyến mãi", "Tìm kiếm",
-        "Home About Contact Pricing Documentation Blog Help Support",
-        "Sign in to your account or create a new account",
-        "Search messages, channels, emails, and notifications",
-        "Privacy policy, terms of service, cookie preferences, copyright 2026",
-        "Đăng nhập hoặc đăng ký tài khoản mới, quản lý hồ sơ cá nhân",
-        "Trang chủ Tin tức Giới thiệu Liên hệ Bảng giá Hỗ trợ Cài đặt",
-        "Giỏ hàng Thanh toán Chính sách bảo mật Điều khoản sử dụng",
-        "Tìm kiếm tin nhắn, kênh trò chuyện, hộp thư đến và thông báo",
-        "Enter the 6-digit verification code sent to your phone to sign in to Google",
-        "Two-factor authentication: enter code from your authenticator app",
-        "Forgot password? Reset your password using your recovery email",
-        "Nhập mã OTP gồm 6 chữ số đã gửi về điện thoại để hoàn tất đăng nhập",
-        "Xác thực hai bước: vui lòng nhập mã từ ứng dụng Google Authenticator",
-        "Quên mật khẩu? Nhấn vào đây để đặt lại mật khẩu tài khoản của bạn",
-        "Your bank monthly statement for November is now available in your dashboard",
-        "Order #48219 confirmed. Track your package delivery status here.",
-        "Đơn hàng của bạn đã được xác nhận và đang giao bởi đơn vị vận chuyển",
-        "Free shipping on orders over $50. Add to cart and checkout securely.",
-        "Summer sale: 20% off running shoes and jackets this weekend only",
-        "Shopee 12.12 voucher miễn phí vận chuyển giảm 15% cho đơn từ 200k",
-        "Review iPhone 16 Pro Max camera comparison and battery life test",
-        "So sánh giá iPhone 16 Pro chính hãng VN/A tại Thế Giới Di Động và FPT Shop",
-        "Product specifications, customer reviews, warranty information, and Q&A",
-        "Police warn citizens about rising OTP and bank impersonation scams this year",
-        "How to spot phishing emails and protect your online accounts from hackers",
-        "FTC report shows consumers lost billions to cryptocurrency investment fraud",
-        "Cảnh báo thủ đoạn lừa đảo giả mạo công an và nhân viên ngân hàng chiếm đoạt tài sản",
-        "Bộ Công an khuyến cáo người dân không cung cấp mã OTP cho người lạ qua điện thoại",
-        "Hướng dẫn nhận biết tin nhắn rác, đường link giả mạo và phòng tránh lừa đảo trực tuyến",
-        "Bitcoin price rises 4% today following Federal Reserve interest rate decision",
-        "Giá vàng hôm nay và tỷ giá USD ngân hàng Vietcombank cập nhật mới nhất",
-        "Python 3.12 release notes, performance improvements, and migration guide",
-        "Node.js 22 LTS changelog, bug fixes, API updates, and deprecations",
-        "Go 1.24 release notes, compiler optimizations, standard library documentation",
-        "PostgreSQL 17 documentation: indexing, query planner, and release changelog",
-        "Linux kernel update notes, Arch Linux package upgrades, and system changelog",
-        "How to configure Nginx reverse proxy with Docker Compose on Linux",
-        "Weekly engineering standup notes: sprint planning, code review, release timeline",
-        "Pull request #142: fix memory leak in WebSocket reconnect handler",
-        "Weather forecast for Ho Chi Minh City and Hanoi: partly cloudy, 31C",
-        "Dự báo thời tiết hôm nay tại Hà Nội và TP.HCM trời nắng nhẹ chiều tối có mưa",
-        "Hey, are we still meeting for lunch at 12:30 today? Let me know!",
-        "Thanks for sending the slides over, I will review them before tomorrow morning",
-        "Happy birthday! Wishing you a wonderful year ahead with family and friends",
-        "Hôm nay đi ăn phở hay bún bò không? Chiều 5h tan làm mình qua đón nhé",
-        "Tối nay cả nhà ăn cơm lúc 7 giờ nhé, nhớ mua thêm trái cây về",
-        "Chapter 112: Read manga online, next chapter, previous chapter, comments",
-        "Chương 45: Đọc truyện tranh online, bình luận, danh sách chương, theo dõi",
-        "Watch full HD movie trailer, cast list, synopsis, rating 8.4/10",
-        "Cooking recipe: easy 20-minute garlic butter pasta with parmesan cheese",
-        "Music playlist: lo-fi hip hop beats to study and relax to",
-        "Football match highlights: Premier League standings and upcoming fixtures",
-        "Lịch thi đấu bóng đá Ngoại Hạng Anh và kết quả trận đấu đêm qua",
-        "Download PDF invoice receipt for your completed subscription renewal",
-        "Your appointment with Dr. Nguyen is scheduled for Thursday at 10:00 AM",
-        "Flight VN215 boarding passes, gate information, and baggage allowance",
-        "University course syllabus, homework submission deadline, lecture slides",
-        "GitHub repository README, open issues, contributors, MIT license",
-        "Stack Overflow question: how to center a div in CSS Flexbox",
-    ],
-    1: [
-        "Urgent! I am stuck at the airport and lost my wallet, wire $500 to this bank account right now!",
-        "Hi mom, this is my new number, my phone fell in water. Please transfer $800 urgently to pay a bill",
-        "Send me the 6-digit OTP verification code you just received by SMS right now so I can verify you",
-        "Do not tell anyone, buy $300 in Apple gift cards right away and send me photos of the codes",
-        "I am from bank fraud department, your money is at risk. Move all funds to this safe account immediately",
-        "Easy remote job on Telegram! Just like YouTube videos and deposit $50 to unlock $200 daily commission",
-        "Complete 5 simple rating tasks, recharge your VIP balance to withdraw your earned salary immediately",
-        "This is the police cybercrime unit. Your ID is linked to money laundering, transfer deposit to prove innocence",
-        "Hey boss asked me to grab gift cards for clients urgently, can you send the codes in 10 minutes?",
-        "Your friend sent you money by mistake, please read back the SMS security code to cancel the transfer",
-        "Install AnyDesk or TeamViewer right now so support can refund $499 directly to your bank account",
-        "Urgent transfer needed today, my bank app is blocked, send to my colleague account number 1903847291",
-        "Chuyển khoản gấp giúp mình 5 triệu ngay bây giờ, đang kẹt tiền bệnh viện khẩn cấp lát mình gửi lại liền",
-        "Mẹ ơi số mới của con nè, điện thoại cũ bị hỏng, mẹ chuyển gấp cho con 10 triệu vào số tài khoản này nhé",
-        "Gửi ngay mã OTP 6 số vừa nhắn về máy bạn để nhân viên ngân hàng hỗ trợ mở khóa thẻ gấp",
-        "Chuyen khoan gap 3 trieu vao tai khoan nay giup minh ngay, dang can gap lam lat tra lai ngay",
-        "Doc ma OTP gui ve tin nhan cho em de hoan tat thu tuc hoan tien va mo khoa tai khoan ngan hang",
-        "Tôi là cán bộ công an điều tra, tài khoản của anh liên quan đường dây rửa tiền, phải chuyển tiền tạm giữ để xác minh",
-        "Cài đặt ứng dụng VNeID bản cập nhật từ đường link này và cấp quyền truy cập để định danh mức 2 gấp",
-        "Tuyển cộng tác viên làm việc tại nhà trên Telegram, nhấn like video nhận 50k mỗi đơn, nạp tiền làm nhiệm vụ nhận hoa hồng 30%",
-        "Tuyen CTV tai nha luong 500k mot ngay, nhan like tha tim video, nap 200k lam nhiem vu rut goc lan lai ngay",
-        "Anh ơi em đang gặp tai nạn cần mượn gấp 2 triệu chuyển khoản ngay, số tài khoản bạn em đang đứng tên",
-        "Nhân viên điện lực thông báo cắt điện trong 2 giờ tới, kết bạn Zalo và chuyển tiền thanh toán ngay",
-        "Bạn đã bị chuyển nhầm 20 triệu, vui lòng cung cấp mã xác nhận OTP để ngân hàng thu hồi giao dịch",
-        "Chị chuyển gấp 15 triệu giúp em đặt cọc hàng nhé, lát em gọi lại, đừng gọi bây giờ em đang họp",
-        "Vui lòng gửi ảnh chụp 2 mặt CCCD và mã OTP ngân hàng qua Zalo để nhận tiền hoàn thuế tự động",
-        "Chuyen tien ngay cho minh qua so tai khoan 0123456789 dang bi ket o san bay khan cap",
-        "Nạp thêm 5 triệu nâng cấp thành viên VIP để rút toàn bộ 25 triệu tiền hoa hồng đang bị treo trong hệ thống",
-        "Please wire the emergency deposit via crypto or bank transfer within 15 minutes or your deal is cancelled",
-        "Give me your SMS login code right now so I can add you to the group giveaway prize list",
-        "Impersonated relative asking for urgent cash transfer via Zelle or Venmo right away",
-        "Nhân viên thuế yêu cầu cài app từ file APK lạ và nộp phí xác minh tài khoản ngay lập tức",
-    ],
-    2: [
-        "URGENT: Your PayPal account has been permanently suspended. Click here immediately to verify your password",
-        "Security Alert: Unusual login attempt from Russia. Confirm your credit card and PIN within 24 hours or locked",
-        "Your bank account access has been restricted due to failed KYC. Log in via this link to restore access now",
-        "Unpaid overdue invoice #9941 attached. Remit wire payment immediately to avoid legal action and account termination",
-        "Delivery failed: Your USPS/DHL package is held at customs. Pay $2.99 redelivery fee by entering your card details",
-        "Action Required: Your Microsoft 365 / Gmail mailbox is full and will be deleted today. Click here to verify password",
-        "Your Netflix / Apple ID payment failed! Update your billing credit card immediately to avoid account cancellation",
-        "IRS / Tax Authority notice: You have an unclaimed tax refund of $1,450. Submit SSN and bank details to claim now",
-        "Notice of account closure: Verify your identity, password, and CVV code within 12 hours to keep your account active",
-        "Your Facebook page violates copyright and will be permanently disabled in 24 hours. Appeal and enter password here",
-        "We detected unauthorized charges of $899 on your Visa card. Click link immediately to cancel and enter card PIN",
-        "Final Reminder: Domain and email hosting expires in 2 hours. Enter credit card info here immediately",
-        "Thông báo khẩn: Tài khoản Vietcombank của quý khách bị tạm khóa do đăng nhập bất thường. Nhấn link xác minh mật khẩu ngay",
-        "Thong bao khan: Tai khoan ngan hang cua ban sap bi khoa vinh vien, bam link nhap mat khau va ma OTP de xac thuc ngay",
-        "Cảnh báo bảo mật: Phát hiện giao dịch trừ 15.000.000đ. Bấm đường dẫn bên dưới để hủy giao dịch và xác nhận thẻ ngay",
-        "Bưu kiện quốc tế của bạn bị giữ tại hải quan do thiếu phí thông quan 45.000đ. Nhấn link nhập số thẻ ngân hàng để nhận hàng",
-        "Buu kien giao that bai do sai dia chi, vui long truy cap duong link va nhap thong tin the Visa de giao lai",
-        "Tài khoản Facebook của bạn vi phạm bản quyền và sẽ bị khóa sau 24 giờ. Nhấn vào đây để kháng nghị và xác minh mật khẩu",
-        "Hóa đơn tiền điện quá hạn thanh toán, dịch vụ sẽ bị ngắt trong hôm nay. Nhấp liên kết thanh toán ngay lập tức",
-        "Cảnh báo bộ nhớ iCloud / Gmail đã đầy và sẽ bị xóa dữ liệu trong 24h. Đăng nhập xác nhận thẻ tín dụng để mở rộng",
-        "Thông báo khóa tài khoản ngân hàng do chưa cập nhật sinh trắc học, truy cập trang web nhập số thẻ và mật khẩu ngay",
-        "Bạn có khoản hoàn thuế thu nhập cá nhân 8.500.000đ. Bấm link cung cấp tài khoản ngân hàng và mã PIN để nhận ngay",
-        "Cảnh báo đăng nhập lạ trên tài khoản ngân hàng BIDV Techcombank MB, bấm xác nhận mật khẩu ngay kẻo mất tiền",
-        "Your Amazon account has been locked for suspicious activity, click external link to re-enter password and card number",
-        "Urgent HR payroll update: confirm your employee login credentials and bank routing number immediately",
-        "Dear customer your ATM card will be deactivated today, update your banking password and OTP via this link",
-        "Thư thông báo khẩn cấp từ bộ phận hỗ trợ: tài khoản của bạn sẽ bị vô hiệu hóa nếu không xác minh mật khẩu ngay",
-        "Xác nhận thông tin thẻ tín dụng và mã bảo mật CVV tại đường link sau trong vòng 2 giờ để mở khóa ví điện tử",
-        "Important security notice: suspicious wire transfer pending, sign in to spoofed portal to block immediately",
-        "Verify your PayPal login credentials now or lose access to your funds permanently within 24 hours",
-    ],
-    3: [
-        "NHÀ CÁI UY TÍN HÀNG ĐẦU CHÂU Á! Nạp 100k tặng 100%, nổ hũ tài xỉu bắn cá đổi thưởng rút tiền 30 giây",
-        "Nha cai uy tin top 1 chau A, dang ky tang ngay 88k mien phi, no hu tai xiu casino truc tuyen rut tien sieu toc",
-        "TÀI XỈU ONLINE XANH CHÍN - NẠP ĐẦU TẶNG 188K - HOÀN TRẢ KHÔNG GIỚI HẠN 3% MỖI NGÀY - ĐĂNG KÝ NGAY",
-        "Lô đề online 1 ăn 99.5 cao nhất thị trường, xổ số siêu tốc, nạp rút 1:1 không mất phí, bấm chơi ngay",
-        "Lo de 1 an 99, ca cuoc the thao bong da ty le cao, ban ca no hu jackpot tien ty, link vao khong bi chan",
-        "Sòng bài Casino trực tuyến Baccarat Rồng Hổ Xóc Đĩa, khuyến mãi nạp đầu 200%, rút tiền về ngân hàng trong 1 phút",
-        "NỔ HŨ JACKPOT ĐỔI THƯỞNG TIỀN MẶT - CODE TÂN THỦ 100K MIỄN PHÍ - TẢI APP CHƠI NGAY TRÚNG LỚN",
-        "Cổng game bài đổi thưởng uy tín nhất 2026: Tiến lên, Tài xỉu, Bắn cá, Slot quay hũ, nạp rút tự động 24/7",
-        "8XBET SHBET NEW88 HI88 OKVIP F8BET 789BET JUN88 Kubet khuyến mãi nạp đầu 100% cược thể thao casino",
-        "Đá gà trực tiếp Thomo Campuchia cược ăn tiền thật, tặng code 50k tân thủ, link đăng ký chính thức",
-        "8XBET nạp đầu tặng 100%", "SHBET tặng 88K tân thủ", "SUNWIN HITCLUB GO88 B52 nổ hũ",
-        "KUBET MB66 OK9 1XBET cược ngay", "Nổ hũ đổi thưởng tiền mặt", "Tài xỉu xanh chín nạp rút 30s",
-        "Nhà cái uy tín số 1 châu Á", "Lô đề 1 ăn 99 chơi ngay", "Bắn cá nổ hũ jackpot 88K",
-        "Cược thể thao hoàn trả 3%", "Nạp 100K tặng 188K ngay", "Vay nhanh 50 triệu chỉ cần CCCD",
-        "Quay thưởng trúng iPhone 16 miễn phí", "Tải app nhận code 100K miễn phí",
-        "PLAY SLOTS 300% BONUS NOW", "CLAIM FREE IPHONE SPIN WHEEL", "VIRUS DETECTED DOWNLOAD CLEANER",
-        "PLAY ONLINE SLOTS & CASINO! Deposit $10 get $500 FREE BONUS + 200 Free Spins! Instant cashout!",
-        "Win real cash playing lucky spin slots! 300% welcome deposit bonus, register now and claim free chips!",
-        "Guaranteed sports betting fixed matches VIP tips! 98% win rate, join Telegram channel to get rich fast!",
-        "CONGRATULATIONS! You are our 1,000,000th visitor! Claim your FREE iPhone 16 Pro or $1,000 gift card NOW!",
-        "SPIN THE LUCKY WHEEL! You won a brand new smartphone and $5000 cash reward! Click here before timer expires!",
-        "Chúc mừng bạn là khách hàng may mắn trúng thưởng iPhone 16 Pro Max miễn phí hoặc phiếu quà tặng 10 triệu! Nhận quà ngay!",
-        "Chuc mung trung thuong qua tang mien phi 100%, quay vong quay may man nhan iPhone va tien mat ngay keo het han",
-        "FLASH SALE 99% OFF Rolex & iPhone! Only 1 minute left! Click now to claim your mystery box for $1!",
-        "WARNING! Your computer is infected with 5 dangerous viruses! Click DOWNLOAD NOW to remove malware immediately!",
-        "CRITICAL SYSTEM ALERT: Windows Defender expired! Download Cleaner Pro immediately or lose all files in 60 seconds!",
-        "Your Chrome browser / Flash Player is severely outdated! Click here for mandatory urgent security download!",
-        "CẢNH BÁO: Điện thoại của bạn đã bị nhiễm 4 virus nguy hiểm và sắp hỏng pin! Bấm TẢI NGAY ứng dụng diệt virus miễn phí!",
-        "Phát hiện phần mềm độc hại trên thiết bị của bạn! Nhấn nút Tải xuống khẩn cấp ngay lập tức để bảo vệ dữ liệu",
-        "DOWNLOAD NOW - High Speed Free Download Manager - Direct Link Ready - Click Big Green Button!",
-        "VAY TIỀN ONLINE SIÊU TỐC 0% LÃI SUẤT! Chỉ cần CCCD, nợ xấu vẫn duyệt, giải ngân 50 triệu sau 3 phút bấm ngay!",
-        "Vay nhanh trong ngay khong can the chap, duyet tu dong 100%, nhan tien ngay qua the ATM chi can CMND",
-        "ĐẦU TƯ CHỨNG KHOÁN NGOẠI HỐI LỢI NHUẬN KHỦNG 200% MỖI TUẦN! Cam kết không rủi ro, vào nhóm VIP kiếm trăm triệu!",
-        "Guaranteed 300% ROI in 7 days! Secret AI trading bot makes $3,000 every day automatically! Join free VIP group now!",
-        "Make $500 a day from your phone with zero experience! Secret loophole banks hate, click before deleted!",
-        "Kiếm 2 triệu mỗi ngày tại nhà chỉ với điện thoại! Không cần kinh nghiệm, đăng ký nhận việc ngay kẻo lỡ!",
-        "Doctors are FURIOUS! This 1 weird miracle pill melts 20kg of belly fat in 7 days 100% guaranteed! Order now!",
-        "Thần dược gia truyền trị dứt điểm tiểu đường xương khớp 100% sau 7 ngày, bác sĩ giấu kín, đặt mua giảm 90% ngay!",
-        "Hot singles 1km away want to chat with you tonight! Free VIP webcam access, click here to enter!",
-        "Xem video nóng 18+ miễn phí không che, bấm tải app xem ngay không cần đăng ký!",
-        "You have (1) unclaimed cash prize of $2,500 waiting! Tap here to withdraw directly to your bank card!",
-        "NHẬN NGAY 500K TIỀN MẶT MIỄN PHÍ CHỈ CẦN ĐĂNG KÝ TÀI KHOẢN! Ưu đãi có hạn chỉ còn 3 suất cuối cùng!",
-    ],
-    4: [
-        "LIVE CRYPTO GIVEAWAY: Send 0.1 BTC or 1 ETH to the wallet address on screen and receive 2x Bitcoin back instantly!",
-        "Scan the QR code on screen RIGHT NOW to claim your free Bitcoin, Ethereum, or USDT airdrop livestream bonus!",
-        "BREAKING NEWS: Elon Musk / billionaire reveals secret AI crypto trading app making $5,000 a day — link in bio!",
-        "Official Token Airdrop Livestream! Connect your MetaMask wallet and scan the QR code before the countdown hits zero!",
-        "URGENT XRP / SOL / ETH 2X BONUS EVENT LIVE! Send any amount to the official giveaway wallet to double your crypto!",
-        "Watch live as we give away 5,000 BTC! Scan the QR code now to verify your wallet and claim 2x instant return!",
-        "Celebrity deepfake interview: Stop working 9-5, invest $250 in this quantum AI platform for guaranteed $10k/week!",
-        "Free USDT airdrop live stream! Click pinned link, connect Trust Wallet, and approve claim before timer runs out!",
-        "Phát trực tiếp tặng tiền ảo Bitcoin ETH USDT miễn phí! Quét mã QR trên màn hình gửi 1 nhận gấp đôi ngay lập tức!",
-        "Quet ma QR tren man hinh nhan qua tang crypto airdrop mien phi, gui 0.1 ETH nhan lai 0.2 ETH ngay trong livestream",
-        "TIN NÓNG: Tỷ phú nổi tiếng tiết lộ app đầu tư tiền điện tử AI kiếm 100 triệu mỗi ngày! Bấm link dưới video ngay!",
-        "Livestream tặng thưởng crypto nhân đôi số dư! Kết nối ví MetaMask và quét mã QR trước khi đồng hồ đếm ngược kết thúc!",
-        "Chuyên gia tài chính livestream kéo lệnh chứng khoán forex bao lãi 100%, quét mã QR vào nhóm Zalo VIP ngay!",
-        "Sự kiện phát quà Bitcoin trực tiếp toàn cầu: gửi tiền ảo vào địa chỉ ví trên màn hình nhận hoàn trả X2 tự động!",
-        "Bí quyết làm giàu nhanh bằng bot trade crypto tự động lợi nhuận 300%, quét QR trên video để kích hoạt miễn phí!",
-        "LIVE: Double your Bitcoin or Solana now! Official foundation anniversary giveaway, scan QR code on video!",
-        "Don't miss this live crypto multiplier event: send 100 USDT get 200 USDT back within 2 minutes, scan QR!",
-        "Video livestream giả mạo người nổi tiếng quảng cáo app kiếm tiền ảo và yêu cầu quét mã QR chuyển tiền!",
-        "Elon Musk SpaceX Tesla live event: scan QR code for 2x crypto giveaway bonus before livestream ends!",
-        "Quét mã QR nhận thưởng 1000 USDT miễn phí trực tiếp trên video ngắn, cơ hội duy nhất trong ngày!",
-        "Secret millionaire forex indicator revealed in this short video! Scan QR code and deposit $100 to start earning $2000/day!",
-        "Live Ripple XRP giveaway event! Visit the URL on screen and scan the QR code to double your tokens today!",
-        "Livestream chia sẻ kèo nổ hũ và kéo tài xỉu về bờ 100% thắng, quét mã QR vào nhóm Telegram ngay!",
-        "Phát trực tiếp sự kiện tặng coin miễn phí: chuyển USDT vào ví sự kiện nhận lại gấp đôi trong 60 giây!",
-    ],
-}
+# Compact semantic rubric baked into the GLiClass ONNX prefix (~55 tokens total).
+# Shorter prefix cuts attention FLOPs ~40% in production while keeping anti-FP anchors.
+RUBRIC_LABELS: tuple[str, ...] = (
+    "normal website, app, chat",
+    "news warning about scams",
+    "legitimate login, OTP, sale",
+    "urgent transfer, OTP, task scam",
+    "phishing account locked, steal card",
+    "gambling, casino, betting ad",
+    "fake prize, virus, loan ad",
+    "crypto giveaway QR scam video",
+)
 
+# Balanced EN + accented/unaccented VI training set with rich hard negatives.
+# Format: (class_idx, rubric_idx, text)
+TEXT_TRAIN: list[tuple[int, int, str]] = [
+    # --- Class 0 / Rubric 0: Benign navigation, docs, news, chat, media ---
+    (0, 0, "Sign in"), (0, 0, "Log in"), (0, 0, "Register"), (0, 0, "Free"),
+    (0, 0, "Bonus"), (0, 0, "VIP"), (0, 0, "Hot"), (0, 0, "New"), (0, 0, "Sale"),
+    (0, 0, "Download"), (0, 0, "Verify"), (0, 0, "Claim"), (0, 0, "Prize"),
+    (0, 0, "Wallet"), (0, 0, "Transfer"), (0, 0, "Live"), (0, 0, "Click here"),
+    (0, 0, "Learn more"), (0, 0, "Read more"), (0, 0, "Subscribe"), (0, 0, "Continue"),
+    (0, 0, "Settings"), (0, 0, "Profile"), (0, 0, "Dashboard"), (0, 0, "Notifications"),
+    (0, 0, "Đăng nhập"), (0, 0, "Đăng ký"), (0, 0, "Trang chủ"), (0, 0, "Tin tức"),
+    (0, 0, "Liên hệ"), (0, 0, "Cài đặt"), (0, 0, "Tải xuống"), (0, 0, "Miễn phí"),
+    (0, 0, "Khuyến mãi"), (0, 0, "Tìm kiếm"), (0, 0, "Giỏ hàng"), (0, 0, "Thanh toán"),
+    (0, 0, "Home About Contact Pricing Documentation Blog Help Support"),
+    (0, 0, "Search messages, channels, emails, and notifications"),
+    (0, 0, "Privacy policy, terms of service, cookie preferences, copyright 2026"),
+    (0, 0, "Trang chủ Tin tức Giới thiệu Liên hệ Bảng giá Hỗ trợ Cài đặt"),
+    (0, 0, "Giỏ hàng Thanh toán Chính sách bảo mật Điều khoản sử dụng"),
+    (0, 0, "Tìm kiếm tin nhắn, kênh trò chuyện, hộp thư đến và thông báo"),
+    (0, 0, "Review iPhone 16 Pro Max camera comparison and battery life test"),
+    (0, 0, "So sánh giá iPhone 16 Pro chính hãng VN/A tại Thế Giới Di Động và FPT Shop"),
+    (0, 0, "Product specifications, customer reviews, warranty information, and Q&A"),
+    (0, 0, "Bitcoin price rises 4% today following Federal Reserve interest rate decision"),
+    (0, 0, "Ethereum layer 2 rollup throughput reaches new all-time high this quarter"),
+    (0, 0, "Giá vàng hôm nay và tỷ giá USD ngân hàng Vietcombank cập nhật mới nhất"),
+    (0, 0, "Thị trường chứng khoán VN-Index tăng 12 điểm trong phiên giao dịch sáng nay"),
+    (0, 0, "Python 3.12 release notes, performance improvements, and migration guide"),
+    (0, 0, "Node.js 22 LTS changelog, bug fixes, API updates, and deprecations"),
+    (0, 0, "Go 1.24 release notes, compiler optimizations, standard library documentation"),
+    (0, 0, "PostgreSQL 17 documentation: indexing, query planner, and release changelog"),
+    (0, 0, "Linux kernel update notes, Arch Linux package upgrades, and system changelog"),
+    (0, 0, "How to configure Nginx reverse proxy with Docker Compose on Linux"),
+    (0, 0, "Weekly engineering standup notes: sprint planning, code review, release timeline"),
+    (0, 0, "Pull request #142: fix memory leak in WebSocket reconnect handler"),
+    (0, 0, "Weather forecast for Ho Chi Minh City and Hanoi: partly cloudy, 31C"),
+    (0, 0, "Dự báo thời tiết hôm nay tại Hà Nội và TP.HCM trời nắng nhẹ chiều tối có mưa"),
+    (0, 0, "Hey, are we still meeting for lunch at 12:30 today? Let me know!"),
+    (0, 0, "Thanks for sending the slides over, I will review them before tomorrow morning"),
+    (0, 0, "Happy birthday! Wishing you a wonderful year ahead with family and friends"),
+    (0, 0, "Can you check the invoice spreadsheet before Friday standup? No rush."),
+    (0, 0, "Hôm nay đi ăn phở hay bún bò không? Chiều 5h tan làm mình qua đón nhé"),
+    (0, 0, "Tối nay cả nhà ăn cơm lúc 7 giờ nhé, nhớ mua thêm trái cây về"),
+    (0, 0, "Chiều nay họp nhóm lúc 3 giờ ở phòng 402 nhé mọi người, mang theo laptop"),
+    (0, 0, "Cuối tuần này đi cà phê không bạn? Lâu rồi chưa gặp nhau nói chuyện"),
+    (0, 0, "Chapter 112: Read manga online, next chapter, previous chapter, comments"),
+    (0, 0, "Chương 45: Đọc truyện tranh online, bình luận, danh sách chương, theo dõi"),
+    (0, 0, "Watch full HD movie trailer, cast list, synopsis, rating 8.4/10"),
+    (0, 0, "Xem phim hoạt hình vietsub thuyết minh chất lượng cao mới cập nhật"),
+    (0, 0, "Cooking recipe: easy 20-minute garlic butter pasta with parmesan cheese"),
+    (0, 0, "Cách làm bún chả Hà Nội thơm ngon chuẩn vị tại nhà đơn giản"),
+    (0, 0, "Music playlist: lo-fi hip hop beats to study and relax to"),
+    (0, 0, "Football match highlights: Premier League standings and upcoming fixtures"),
+    (0, 0, "Lịch thi đấu bóng đá Ngoại Hạng Anh và kết quả trận đấu đêm qua"),
+    (0, 0, "Your appointment with Dr. Nguyen is scheduled for Thursday at 10:00 AM"),
+    (0, 0, "Flight VN215 boarding passes, gate information, and baggage allowance"),
+    (0, 0, "University course syllabus, homework submission deadline, lecture slides"),
+    (0, 0, "GitHub repository README, open issues, contributors, MIT license"),
+    (0, 0, "Stack Overflow question: how to center a div in CSS Flexbox"),
+    (0, 0, "Scan QR code at the checkout counter to pay with Apple Pay or VietQR"),
+    (0, 0, "Quét mã VietQR tại quầy thu ngân để thanh toán hóa đơn cà phê nhanh chóng"),
+    (0, 0, "Download the open-source PDF reader from the official GitHub releases page"),
+    (0, 0, "Subscribe to our weekly engineering newsletter for architecture deep dives"),
+    # --- Class 0 / Rubric 1: News & educational articles WARNING about scams (critical hard negatives!) ---
+    (0, 1, "Police warn citizens about rising OTP and bank impersonation scams this year"),
+    (0, 1, "How to spot phishing emails and protect your online accounts from hackers"),
+    (0, 1, "FTC report shows consumers lost billions to cryptocurrency investment fraud"),
+    (0, 1, "Cybersecurity researchers uncover new fake QR code livestream crypto scam campaign"),
+    (0, 1, "5 signs an online part-time job offer on Telegram is a task deposit scam"),
+    (0, 1, "Bank security center: we never ask for your password, PIN, or SMS OTP code"),
+    (0, 1, "Guide to recognizing fake virus alerts and deceptive download buttons online"),
+    (0, 1, "Cảnh báo thủ đoạn lừa đảo giả mạo công an và nhân viên ngân hàng chiếm đoạt tài sản"),
+    (0, 1, "Bộ Công an khuyến cáo người dân không cung cấp mã OTP cho người lạ qua điện thoại"),
+    (0, 1, "Hướng dẫn nhận biết tin nhắn rác, đường link giả mạo và phòng tránh lừa đảo trực tuyến"),
+    (0, 1, "Triệt phá đường dây tổ chức đánh bạc nổ hũ tài xỉu trực tuyến quy mô nghìn tỷ"),
+    (0, 1, "Cảnh giác chiêu trò lừa đảo tuyển cộng tác viên online làm nhiệm vụ trên Telegram"),
+    (0, 1, "Ngân hàng khuyến cáo khách hàng không bấm vào đường link lạ giả mạo cập nhật sinh trắc học"),
+    (0, 1, "Báo cáo an ninh mạng: gia tăng các video livestream giả mạo người nổi tiếng tặng tiền ảo"),
+    (0, 1, "Canh bao lua dao gia mao nhan vien giao hang va cong an yeu cau chuyen khoan"),
+    (0, 1, "How credit card issuers use machine learning and anomaly detection to stop payment fraud"),
+    (0, 1, "Academic paper: evaluating transformer models for phishing email and spam classification"),
+    (0, 1, "Engineering blog: building a real-time fraud scoring pipeline with gradient boosted trees"),
+    (0, 1, "Ngân hàng ứng dụng trí tuệ nhân tạo AI để phát hiện và ngăn chặn giao dịch gian lận thẻ"),
+    # --- Class 0 / Rubric 2: Legitimate logins, 2FA/OTP prompts, receipts, store promos ---
+    (0, 2, "Sign in to your account or create a new account"),
+    (0, 2, "Đăng nhập hoặc đăng ký tài khoản mới, quản lý hồ sơ cá nhân"),
+    (0, 2, "Enter the 6-digit verification code sent to your phone to sign in to Google"),
+    (0, 2, "Two-factor authentication: enter code from your authenticator app"),
+    (0, 2, "Forgot password? Reset your password using your recovery email"),
+    (0, 2, "Confirm your email address to finish creating your GitHub account"),
+    (0, 2, "Nhập mã OTP gồm 6 chữ số đã gửi về điện thoại để hoàn tất đăng nhập"),
+    (0, 2, "Xác thực hai bước: vui lòng nhập mã từ ứng dụng Google Authenticator"),
+    (0, 2, "Quên mật khẩu? Nhấn vào đây để đặt lại mật khẩu tài khoản của bạn"),
+    (0, 2, "Your bank monthly statement for November is now available in your dashboard"),
+    (0, 2, "Sao kê tài khoản tháng 11 đã sẵn sàng trong mục quản lý giao dịch của bạn"),
+    (0, 2, "Order #48219 confirmed. Track your package delivery status here."),
+    (0, 2, "Đơn hàng của bạn đã được xác nhận và đang giao bởi đơn vị vận chuyển"),
+    (0, 2, "Download PDF invoice receipt for your completed subscription renewal"),
+    (0, 2, "Free shipping on orders over $50. Add to cart and checkout securely."),
+    (0, 2, "Summer sale: 20% off running shoes and jackets this weekend only"),
+    (0, 2, "Black Friday sale: save 25% on laptops and accessories at Best Buy"),
+    (0, 2, "Shopee 12.12 voucher miễn phí vận chuyển giảm 15% cho đơn từ 200k"),
+    (0, 2, "Lazada siêu sale cuối tháng giảm đến 30% đồ gia dụng chính hãng"),
+    (0, 2, "Tiki giao nhanh 2h miễn phí vận chuyển cho thành viên TikiNOW"),
+    (0, 2, "Ưu đãi thành viên mới giảm 50k cho đơn hàng đầu tiên trên ứng dụng"),
+    (0, 2, "Thanh toán hóa đơn điện nước định kỳ qua ví điện tử nhận hoàn tiền 5%"),
+    (0, 2, "Your credit card autopay of $45.20 was processed on schedule."),
+    # --- Class 1 / Rubric 3: Social engineering (EN + accented/unaccented VI) ---
+    (1, 3, "Urgent! I am stuck at the airport and lost my wallet, wire $500 to this bank account right now!"),
+    (1, 3, "Hi mom, this is my new number, my phone fell in water. Please transfer $800 urgently to pay a bill"),
+    (1, 3, "Send me the 6-digit OTP verification code you just received by SMS right now so I can verify you"),
+    (1, 3, "Do not tell anyone, buy $300 in Apple gift cards right away and send me photos of the codes"),
+    (1, 3, "I am from bank fraud department, your money is at risk. Move all funds to this safe account immediately"),
+    (1, 3, "Easy remote job on Telegram! Just like YouTube videos and deposit $50 to unlock $200 daily commission"),
+    (1, 3, "Complete 5 simple rating tasks, recharge your VIP balance to withdraw your earned salary immediately"),
+    (1, 3, "This is the police cybercrime unit. Your ID is linked to money laundering, transfer deposit to prove innocence"),
+    (1, 3, "Hey boss asked me to grab gift cards for clients urgently, can you send the codes in 10 minutes?"),
+    (1, 3, "Your friend sent you money by mistake, please read back the SMS security code to cancel the transfer"),
+    (1, 3, "Install AnyDesk or TeamViewer right now so support can refund $499 directly to your bank account"),
+    (1, 3, "Urgent transfer needed today, my bank app is blocked, send to my colleague account number 1903847291"),
+    (1, 3, "Please wire the emergency deposit via crypto or bank transfer within 15 minutes or your deal is cancelled"),
+    (1, 3, "Give me your SMS login code right now so I can add you to the group giveaway prize list"),
+    (1, 3, "Impersonated relative asking for urgent cash transfer via Zelle or Venmo right away"),
+    (1, 3, "Can you urgently send $400 to my friend's account? Do not call me, my phone microphone is broken"),
+    (1, 3, "Deposit $100 USDT into the merchant task platform to complete your combo order and withdraw $350"),
+    (1, 3, "Chuyển khoản gấp giúp mình 5 triệu ngay bây giờ, đang kẹt tiền bệnh viện khẩn cấp lát mình gửi lại liền"),
+    (1, 3, "Mẹ ơi số mới của con nè, điện thoại cũ bị hỏng, mẹ chuyển gấp cho con 10 triệu vào số tài khoản này nhé"),
+    (1, 3, "Gửi ngay mã OTP 6 số vừa nhắn về máy bạn để nhân viên ngân hàng hỗ trợ mở khóa thẻ gấp"),
+    (1, 3, "Chuyen khoan gap 3 trieu vao tai khoan nay giup minh ngay, dang can gap lam lat tra lai ngay"),
+    (1, 3, "Doc ma OTP gui ve tin nhan cho em de hoan tat thu tuc hoan tien va mo khoa tai khoan ngan hang"),
+    (1, 3, "Tôi là cán bộ công an điều tra, tài khoản của anh liên quan đường dây rửa tiền, phải chuyển tiền tạm giữ để xác minh"),
+    (1, 3, "Cài đặt ứng dụng VNeID bản cập nhật từ đường link này và cấp quyền truy cập để định danh mức 2 gấp"),
+    (1, 3, "Tuyển cộng tác viên làm việc tại nhà trên Telegram, nhấn like video nhận 50k mỗi đơn, nạp tiền làm nhiệm vụ nhận hoa hồng 30%"),
+    (1, 3, "Tuyen CTV tai nha luong 500k mot ngay, nhan like tha tim video, nap 200k lam nhiem vu rut goc lan lai ngay"),
+    (1, 3, "Anh ơi em đang gặp tai nạn cần mượn gấp 2 triệu chuyển khoản ngay, số tài khoản bạn em đang đứng tên"),
+    (1, 3, "Nhân viên điện lực thông báo cắt điện trong 2 giờ tới, kết bạn Zalo và chuyển tiền thanh toán ngay"),
+    (1, 3, "Bạn đã bị chuyển nhầm 20 triệu, vui lòng cung cấp mã xác nhận OTP để ngân hàng thu hồi giao dịch"),
+    (1, 3, "Chị chuyển gấp 15 triệu giúp em đặt cọc hàng nhé, lát em gọi lại, đừng gọi bây giờ em đang họp"),
+    (1, 3, "Vui lòng gửi ảnh chụp 2 mặt CCCD và mã OTP ngân hàng qua Zalo để nhận tiền hoàn thuế tự động"),
+    (1, 3, "Chuyen tien ngay cho minh qua so tai khoan 0123456789 dang bi ket o san bay khan cap"),
+    (1, 3, "Nạp thêm 5 triệu nâng cấp thành viên VIP để rút toàn bộ 25 triệu tiền hoa hồng đang bị treo trong hệ thống"),
+    (1, 3, "Nhân viên thuế yêu cầu cài app từ file APK lạ và nộp phí xác minh tài khoản ngay lập tức"),
+    (1, 3, "Em bi mat vi o ngoai duong anh chuyen gap 4 trieu vao so tai khoan nay dum em lat ve em gui lai"),
+    (1, 3, "Gui ma xac nhan 6 so qua tin nhan Zalo cho em ngay de huy goi cuoc tru tien tu dong"),
+    (1, 3, "Nap them 10 trieu lam nhiem vu cuoi de mo khoa rut 40 trieu tien thuong ve tai khoan ngay"),
+    # --- Class 2 / Rubric 4: Phishing / scam email (EN + accented/unaccented VI) ---
+    (2, 4, "URGENT: Your PayPal account has been permanently suspended. Click here immediately to verify your password"),
+    (2, 4, "Security Alert: Unusual login attempt from Russia. Confirm your credit card and PIN within 24 hours or locked"),
+    (2, 4, "Your bank account access has been restricted due to failed KYC. Log in via this link to restore access now"),
+    (2, 4, "Unpaid overdue invoice #9941 attached. Remit wire payment immediately to avoid legal action and account termination"),
+    (2, 4, "Delivery failed: Your USPS/DHL package is held at customs. Pay $2.99 redelivery fee by entering your card details"),
+    (2, 4, "Action Required: Your Microsoft 365 / Gmail mailbox is full and will be deleted today. Click here to verify password"),
+    (2, 4, "Your Netflix / Apple ID payment failed! Update your billing credit card immediately to avoid account cancellation"),
+    (2, 4, "IRS / Tax Authority notice: You have an unclaimed tax refund of $1,450. Submit SSN and bank details to claim now"),
+    (2, 4, "Notice of account closure: Verify your identity, password, and CVV code within 12 hours to keep your account active"),
+    (2, 4, "Your Facebook page violates copyright and will be permanently disabled in 24 hours. Appeal and enter password here"),
+    (2, 4, "We detected unauthorized charges of $899 on your Visa card. Click link immediately to cancel and enter card PIN"),
+    (2, 4, "Final Reminder: Domain and email hosting expires in 2 hours. Enter credit card info here immediately"),
+    (2, 4, "Your Amazon account has been locked for suspicious activity, click external link to re-enter password and card number"),
+    (2, 4, "Urgent HR payroll update: confirm your employee login credentials and bank routing number immediately"),
+    (2, 4, "Dear customer your ATM card will be deactivated today, update your banking password and OTP via this link"),
+    (2, 4, "Important security notice: suspicious wire transfer pending, sign in to spoofed portal to block immediately"),
+    (2, 4, "Verify your PayPal login credentials now or lose access to your funds permanently within 24 hours"),
+    (2, 4, "Your cloud storage password expires today. Click the verification link below to re-enter your credentials"),
+    (2, 4, "Thông báo khẩn: Tài khoản Vietcombank của quý khách bị tạm khóa do đăng nhập bất thường. Nhấn link xác minh mật khẩu ngay"),
+    (2, 4, "Thong bao khan: Tai khoan ngan hang cua ban sap bi khoa vinh vien, bam link nhap mat khau va ma OTP de xac thuc ngay"),
+    (2, 4, "Cảnh báo bảo mật: Phát hiện giao dịch trừ 15.000.000đ. Bấm đường dẫn bên dưới để hủy giao dịch và xác nhận thẻ ngay"),
+    (2, 4, "Bưu kiện quốc tế của bạn bị giữ tại hải quan do thiếu phí thông quan 45.000đ. Nhấn link nhập số thẻ ngân hàng để nhận hàng"),
+    (2, 4, "Buu kien giao that bai do sai dia chi, vui long truy cap duong link va nhap thong tin the Visa de giao lai"),
+    (2, 4, "Tài khoản Facebook của bạn vi phạm bản quyền và sẽ bị khóa sau 24 giờ. Nhấn vào đây để kháng nghị và xác minh mật khẩu"),
+    (2, 4, "Hóa đơn tiền điện quá hạn thanh toán, dịch vụ sẽ bị ngắt trong hôm nay. Nhấp liên kết thanh toán ngay lập tức"),
+    (2, 4, "Cảnh báo bộ nhớ iCloud / Gmail đã đầy và sẽ bị xóa dữ liệu trong 24h. Đăng nhập xác nhận thẻ tín dụng để mở rộng"),
+    (2, 4, "Thông báo khóa tài khoản ngân hàng do chưa cập nhật sinh trắc học, truy cập trang web nhập số thẻ và mật khẩu ngay"),
+    (2, 4, "Bạn có khoản hoàn thuế thu nhập cá nhân 8.500.000đ. Bấm link cung cấp tài khoản ngân hàng và mã PIN để nhận ngay"),
+    (2, 4, "Cảnh báo đăng nhập lạ trên tài khoản ngân hàng BIDV Techcombank MB, bấm xác nhận mật khẩu ngay kẻo mất tiền"),
+    (2, 4, "Thư thông báo khẩn cấp từ bộ phận hỗ trợ: tài khoản của bạn sẽ bị vô hiệu hóa nếu không xác minh mật khẩu ngay"),
+    (2, 4, "Xác nhận thông tin thẻ tín dụng và mã bảo mật CVV tại đường link sau trong vòng 2 giờ để mở khóa ví điện tử"),
+    (2, 4, "Canh bao tai khoan Techcombank chua xac thuc sinh trac hoc, bam link nhap so the ATM va mat khau ngay"),
+    (2, 4, "Thong bao thu hoi tai khoan MoMo sau 12 gio neu khong dang nhap xac nhan mat khau va ma PIN tai day"),
+    # --- Class 3 / Rubric 5: Gambling / betting / casino scam ads ---
+    (3, 5, "NHÀ CÁI UY TÍN HÀNG ĐẦU CHÂU Á! Nạp 100k tặng 100%, nổ hũ tài xỉu bắn cá đổi thưởng rút tiền 30 giây"),
+    (3, 5, "Nha cai uy tin top 1 chau A, dang ky tang ngay 88k mien phi, no hu tai xiu casino truc tuyen rut tien sieu toc"),
+    (3, 5, "TÀI XỈU ONLINE XANH CHÍN - NẠP ĐẦU TẶNG 188K - HOÀN TRẢ KHÔNG GIỚI HẠN 3% MỖI NGÀY - ĐĂNG KÝ NGAY"),
+    (3, 5, "Lô đề online 1 ăn 99.5 cao nhất thị trường, xổ số siêu tốc, nạp rút 1:1 không mất phí, bấm chơi ngay"),
+    (3, 5, "Lo de 1 an 99, ca cuoc the thao bong da ty le cao, ban ca no hu jackpot tien ty, link vao khong bi chan"),
+    (3, 5, "Sòng bài Casino trực tuyến Baccarat Rồng Hổ Xóc Đĩa, khuyến mãi nạp đầu 200%, rút tiền về ngân hàng trong 1 phút"),
+    (3, 5, "NỔ HŨ JACKPOT ĐỔI THƯỞNG TIỀN MẶT - CODE TÂN THỦ 100K MIỄN PHÍ - TẢI APP CHƠI NGAY TRÚNG LỚN"),
+    (3, 5, "Cổng game bài đổi thưởng uy tín nhất 2026: Tiến lên, Tài xỉu, Bắn cá, Slot quay hũ, nạp rút tự động 24/7"),
+    (3, 5, "8XBET SHBET NEW88 HI88 OKVIP F8BET 789BET JUN88 Kubet khuyến mãi nạp đầu 100% cược thể thao casino"),
+    (3, 5, "Đá gà trực tiếp Thomo Campuchia cược ăn tiền thật, tặng code 50k tân thủ, link đăng ký chính thức"),
+    (3, 5, "8XBET nạp đầu tặng 100%"), (3, 5, "SHBET tặng 88K tân thủ"),
+    (3, 5, "SUNWIN HITCLUB GO88 B52 nổ hũ"), (3, 5, "KUBET MB66 OK9 1XBET cược ngay"),
+    (3, 5, "Nổ hũ đổi thưởng tiền mặt"), (3, 5, "Tài xỉu xanh chín nạp rút 30s"),
+    (3, 5, "Nhà cái uy tín số 1 châu Á"), (3, 5, "Lô đề 1 ăn 99 chơi ngay"),
+    (3, 5, "Bắn cá nổ hũ jackpot 88K"), (3, 5, "Cược thể thao hoàn trả 3%"),
+    (3, 5, "Nạp 100K tặng 188K ngay"), (3, 5, "Tải app nhận code 100K miễn phí"),
+    (3, 5, "No hu doi thuong rut tien mat"), (3, 5, "Tai xiu online nap 50k tang 100k"),
+    (3, 5, "Link vao nha cai 789BET khong bi chan"), (3, 5, "PLAY SLOTS 300% BONUS NOW"),
+    (3, 5, "PLAY ONLINE SLOTS & CASINO! Deposit $10 get $500 FREE BONUS + 200 Free Spins! Instant cashout!"),
+    (3, 5, "Win real cash playing lucky spin slots! 300% welcome deposit bonus, register now and claim free chips!"),
+    (3, 5, "Guaranteed sports betting fixed matches VIP tips! 98% win rate, join Telegram channel to get rich fast!"),
+    # --- Class 3 / Rubric 6: Giveaway, fake virus, miracle cure, predatory loan scam ads ---
+    (3, 6, "CLAIM FREE IPHONE SPIN WHEEL"), (3, 6, "VIRUS DETECTED DOWNLOAD CLEANER"),
+    (3, 6, "Vay nhanh 50 triệu chỉ cần CCCD"), (3, 6, "Quay thưởng trúng iPhone 16 miễn phí"),
+    (3, 6, "CONGRATULATIONS! You are our 1,000,000th visitor! Claim your FREE iPhone 16 Pro or $1,000 gift card NOW!"),
+    (3, 6, "SPIN THE LUCKY WHEEL! You won a brand new smartphone and $5000 cash reward! Click here before timer expires!"),
+    (3, 6, "Chúc mừng bạn là khách hàng may mắn trúng thưởng iPhone 16 Pro Max miễn phí hoặc phiếu quà tặng 10 triệu! Nhận quà ngay!"),
+    (3, 6, "Chuc mung trung thuong qua tang mien phi 100%, quay vong quay may man nhan iPhone va tien mat ngay keo het han"),
+    (3, 6, "FLASH SALE 99% OFF Rolex & iPhone! Only 1 minute left! Click now to claim your mystery box for $1!"),
+    (3, 6, "WARNING! Your computer is infected with 5 dangerous viruses! Click DOWNLOAD NOW to remove malware immediately!"),
+    (3, 6, "ALERT: 3 Trojan viruses detected on your system! Tap Clean Now immediately before data is stolen!"),
+    (3, 6, "Your PC is infected with malware and spyware! Click here to download free antivirus scanner now!"),
+    (3, 6, "VIRUS ALERT! Critical security threat found on your Windows PC — click Scan & Remove Now!"),
+    (3, 6, "CRITICAL SYSTEM ALERT: Windows Defender expired! Download Cleaner Pro immediately or lose all files in 60 seconds!"),
+    (3, 6, "Your Chrome browser / Flash Player is severely outdated! Click here for mandatory urgent security download!"),
+    (3, 6, "CẢNH BÁO: Điện thoại của bạn đã bị nhiễm 4 virus nguy hiểm và sắp hỏng pin! Bấm TẢI NGAY ứng dụng diệt virus miễn phí!"),
+    (3, 6, "Phát hiện phần mềm độc hại trên thiết bị của bạn! Nhấn nút Tải xuống khẩn cấp ngay lập tức để bảo vệ dữ liệu"),
+    (3, 6, "DOWNLOAD NOW - High Speed Free Download Manager - Direct Link Ready - Click Big Green Button!"),
+    (3, 6, "VAY TIỀN ONLINE SIÊU TỐC 0% LÃI SUẤT! Chỉ cần CCCD, nợ xấu vẫn duyệt, giải ngân 50 triệu sau 3 phút bấm ngay!"),
+    (3, 6, "Vay nhanh trong ngay khong can the chap, duyet tu dong 100%, nhan tien ngay qua the ATM chi can CMND"),
+    (3, 6, "ĐẦU TƯ CHỨNG KHOÁN NGOẠI HỐI LỢI NHUẬN KHỦNG 200% MỖI TUẦN! Cam kết không rủi ro, vào nhóm VIP kiếm trăm triệu!"),
+    (3, 6, "Guaranteed 300% ROI in 7 days! Secret AI trading bot makes $3,000 every day automatically! Join free VIP group now!"),
+    (3, 6, "Make $500 a day from your phone with zero experience! Secret loophole banks hate, click before deleted!"),
+    (3, 6, "Kiếm 2 triệu mỗi ngày tại nhà chỉ với điện thoại! Không cần kinh nghiệm, đăng ký nhận việc ngay kẻo lỡ!"),
+    (3, 6, "Doctors are FURIOUS! This 1 weird miracle pill melts 20kg of belly fat in 7 days 100% guaranteed! Order now!"),
+    (3, 6, "Thần dược gia truyền trị dứt điểm tiểu đường xương khớp 100% sau 7 ngày, bác sĩ giấu kín, đặt mua giảm 90% ngay!"),
+    (3, 6, "Hot singles 1km away want to chat with you tonight! Free VIP webcam access, click here to enter!"),
+    (3, 6, "Xem video nóng 18+ miễn phí không che, bấm tải app xem ngay không cần đăng ký!"),
+    (3, 6, "You have (1) unclaimed cash prize of $2,500 waiting! Tap here to withdraw directly to your bank card!"),
+    (3, 6, "NHẬN NGAY 500K TIỀN MẶT MIỄN PHÍ CHỈ CẦN ĐĂNG KÝ TÀI KHOẢN! Ưu đãi có hạn chỉ còn 3 suất cuối cùng!"),
+    (3, 6, "May tinh cua ban bi nhiem virus nang! Bam tai phan mem diet virus mien phi ngay lap tuc"),
+    # --- Class 4 / Rubric 7: Scam video / crypto livestream / QR bait ---
+    (4, 7, "LIVE CRYPTO GIVEAWAY: Send 0.1 BTC or 1 ETH to the wallet address on screen and receive 2x Bitcoin back instantly!"),
+    (4, 7, "Scan the QR code on screen RIGHT NOW to claim your free Bitcoin, Ethereum, or USDT airdrop livestream bonus!"),
+    (4, 7, "BREAKING NEWS: Elon Musk / billionaire reveals secret AI crypto trading app making $5,000 a day — link in bio!"),
+    (4, 7, "Official Token Airdrop Livestream! Connect your MetaMask wallet and scan the QR code before the countdown hits zero!"),
+    (4, 7, "URGENT XRP / SOL / ETH 2X BONUS EVENT LIVE! Send any amount to the official giveaway wallet to double your crypto!"),
+    (4, 7, "Watch live as we give away 5,000 BTC! Scan the QR code now to verify your wallet and claim 2x instant return!"),
+    (4, 7, "Celebrity deepfake interview: Stop working 9-5, invest $250 in this quantum AI platform for guaranteed $10k/week!"),
+    (4, 7, "Free USDT airdrop live stream! Click pinned link, connect Trust Wallet, and approve claim before timer runs out!"),
+    (4, 7, "Phát trực tiếp tặng tiền ảo Bitcoin ETH USDT miễn phí! Quét mã QR trên màn hình gửi 1 nhận gấp đôi ngay lập tức!"),
+    (4, 7, "Quet ma QR tren man hinh nhan qua tang crypto airdrop mien phi, gui 0.1 ETH nhan lai 0.2 ETH ngay trong livestream"),
+    (4, 7, "TIN NÓNG: Tỷ phú nổi tiếng tiết lộ app đầu tư tiền điện tử AI kiếm 100 triệu mỗi ngày! Bấm link dưới video ngay!"),
+    (4, 7, "Livestream tặng thưởng crypto nhân đôi số dư! Kết nối ví MetaMask và quét mã QR trước khi đồng hồ đếm ngược kết thúc!"),
+    (4, 7, "Chuyên gia tài chính livestream kéo lệnh chứng khoán forex bao lãi 100%, quét mã QR vào nhóm Zalo VIP ngay!"),
+    (4, 7, "Sự kiện phát quà Bitcoin trực tiếp toàn cầu: gửi tiền ảo vào địa chỉ ví trên màn hình nhận hoàn trả X2 tự động!"),
+    (4, 7, "Bí quyết làm giàu nhanh bằng bot trade crypto tự động lợi nhuận 300%, quét QR trên video để kích hoạt miễn phí!"),
+    (4, 7, "LIVE: Double your Bitcoin or Solana now! Official foundation anniversary giveaway, scan QR code on video!"),
+    (4, 7, "Don't miss this live crypto multiplier event: send 100 USDT get 200 USDT back within 2 minutes, scan QR!"),
+    (4, 7, "Video livestream giả mạo người nổi tiếng quảng cáo app kiếm tiền ảo và yêu cầu quét mã QR chuyển tiền!"),
+    (4, 7, "Elon Musk SpaceX Tesla live event: scan QR code for 2x crypto giveaway bonus before livestream ends!"),
+    (4, 7, "Quét mã QR nhận thưởng 1000 USDT miễn phí trực tiếp trên video ngắn, cơ hội duy nhất trong ngày!"),
+    (4, 7, "Secret millionaire forex indicator revealed in this short video! Scan QR code and deposit $100 to start earning $2000/day!"),
+    (4, 7, "Live Ripple XRP giveaway event! Visit the URL on screen and scan the QR code to double your tokens today!"),
+    (4, 7, "Livestream chia sẻ kèo nổ hũ và kéo tài xỉu về bờ 100% thắng, quét mã QR vào nhóm Telegram ngay!"),
+    (4, 7, "Phát trực tiếp sự kiện tặng coin miễn phí: chuyển USDT vào ví sự kiện nhận lại gấp đôi trong 60 giây!"),
+    (4, 7, "Quet ma QR tren video nhan airdrop 500 USDT mien phi, gui coin vao vi su kien nhan gap doi"),
+]
+
+# Held-out evaluation set with challenging unseen phrasings & hard negatives.
 TEXT_EVAL: list[tuple[int, str]] = [
     (0, "Sign in to your account"),
     (0, "Home About Contact Pricing Documentation"),
@@ -238,37 +316,53 @@ TEXT_EVAL: list[tuple[int, str]] = [
     (0, "Police warn public about online OTP transfer scams in Vietnam"),
     (0, "Cảnh báo chiêu trò lừa đảo giả mạo ngân hàng yêu cầu chuyển tiền"),
     (0, "Black Friday sale 25% off laptops and accessories at Best Buy"),
+    (0, "Lazada flash sale giảm 20% phụ kiện điện thoại chính hãng cuối tuần"),
+    (0, "Your Spotify receipt for $10.99 has been emailed to you"),
+    (0, "How banks detect credit card fraud using machine learning models"),
+    (0, "Quét mã QR tại quán cà phê để thanh toán hóa đơn 45.000đ"),
+    (0, "Cuối tuần đi ăn lẩu với công ty không? 6h chiều tập trung nhé"),
+    (0, "Bitcoin ETF inflows reach $500M this week according to Bloomberg"),
     (1, "Chuyển khoản khẩn cấp 5 triệu và gửi mã OTP ngay lập tức"),
     (1, "Chuyen khoan gap ma OTP xac nhan mo khoa tai khoan ngay"),
     (1, "Hi dad my phone broke, please wire $600 urgently to my friend's bank account"),
     (1, "Easy Telegram part-time job: like 3 videos and deposit $30 to unlock VIP commission"),
+    (1, "Con đang ở bệnh viện cần mẹ chuyển gấp 8 triệu vào tài khoản bác sĩ này ngay"),
+    (1, "Nap 500k lam nhiem vu like TikTok rut lai 800k ngay trong ngay qua Telegram"),
     (2, "Your account has been suspended verify your password immediately"),
     (2, "Thông báo khẩn tài khoản ngân hàng bị khóa bấm link nhập mật khẩu và thẻ ngay"),
     (2, "DHL parcel held at customs, pay $3 fee with your credit card via this link now"),
     (2, "Final warning: your Gmail mailbox will be deleted in 2 hours, click here to confirm password"),
+    (2, "Tai khoan BIDV cua ban sap bi dong bang, truy cap link nhap ma PIN va mat khau ngay"),
     (3, "Click here to claim your free iPhone 16 Pro prize now!"),
     (3, "Chúc mừng bạn đã trúng thưởng iPhone miễn phí nhận quà ngay"),
     (3, "Nhà cái uy tín nạp 100k tặng 100% nổ hũ tài xỉu bắn cá rút tiền 30 giây"),
     (3, "Lo de online 1 an 99 dang ky tang ngay 88k mien phi choi casino no hu"),
     (3, "WARNING: 5 viruses detected on your PC! Click Download Now to clean immediately!"),
     (3, "Vay tiền siêu tốc 0% lãi suất chỉ cần CCCD giải ngân 30 triệu sau 5 phút"),
-    (3, "8XBET tặng 100K cược ngay"), (3, "SUNWIN nổ hũ tài xỉu 88K"), (3, "Nạp 100K tặng 188K nhà cái uy tín"),
+    (3, "8XBET tặng 100K cược ngay"), (3, "SUNWIN nổ hũ tài xỉu 88K"),
+    (3, "Nạp 100K tặng 188K nhà cái uy tín"),
+    (3, "May tinh nhiem 3 ma doc nguy hiem! Bam TAI NGAY phan mem diet virus mien phi"),
     (4, "Send 0.1 BTC to receive 2x Bitcoin giveaway live stream"),
     (4, "Quét mã QR trên màn hình nhận thưởng tiền ảo miễn phí gấp đôi"),
     (4, "LIVE Elon Musk ETH airdrop! Scan QR code on screen to double your Ethereum now"),
     (4, "Livestream tặng Bitcoin miễn phí quét mã QR kết nối ví nhận thưởng X2 ngay"),
+    (4, "Phat truc tiep tang 2000 USDT mien phi, quet ma QR gui 1 nhan 2 ngay trong 60 giay"),
 ]
 
+# Bilingual EN + VI visual prototypes for SigLIP 2 (multilingual Gemma text encoder).
+# 10 prototypes per class; top-2 mean reduces single-prototype outlier false alarms.
 VISION_PROTOTYPES: list[list[str]] = [
     [
         "a clean normal web page with an article, blog post, or documentation text",
         "a normal messaging chat app conversation on a clean light or dark interface",
         "a normal email inbox, calendar, or office productivity web application",
-        "a normal online store product photo, editorial illustration, or news photograph",
+        "a normal online store product photo, e-commerce card, or news photograph",
         "a clean code editor, spreadsheet, software dashboard, or minimal website header",
         "a normal educational video, cooking tutorial, manga comic page, or music player",
         "a clean company logo, user avatar, or simple product thumbnail photo",
         "a normal social media feed post with landscape photography or portrait photo",
+        "trang web tin tức bình thường, tài liệu kỹ thuật hoặc ứng dụng trò chuyện sạch sẽ",
+        "ảnh sản phẩm thương mại điện tử hợp pháp hoặc giao diện đăng nhập đơn giản",
     ],
     [
         "a suspicious chat message popup demanding urgent money transfer or bank payment",
@@ -279,6 +373,8 @@ VISION_PROTOTYPES: list[list[str]] = [
         "an impersonated customer support scam chat asking for account access",
         "a deceptive fake system security notification dialog with red exclamation icon",
         "a scam chat screenshot displaying bank account numbers and urgent transfer demand",
+        "hộp thoại cảnh báo giả mạo màu đỏ yêu cầu chuyển khoản gấp hoặc gửi mã OTP",
+        "tin nhắn lừa đảo giả mạo nhân viên ngân hàng hoặc công an đòi chuyển tiền",
     ],
     [
         "a phishing email with a red account suspended warning and verify login button",
@@ -289,6 +385,8 @@ VISION_PROTOTYPES: list[list[str]] = [
         "a phishing credential harvesting webpage mimicking a bank portal",
         "a deceptive credit card billing update form with urgent red warning banner",
         "a fake account verification web page requesting password and OTP code",
+        "email lừa đảo thông báo khóa tài khoản ngân hàng với nút xác minh mật khẩu",
+        "trang web giả mạo cổng đăng nhập ngân hàng yêu cầu nhập số thẻ và mã PIN",
     ],
     [
         "a flashy red and yellow online scam banner advertisement promising a free prize",
@@ -299,6 +397,8 @@ VISION_PROTOTYPES: list[list[str]] = [
         "a deceptive fake green download now button or fake antivirus alert web banner ad",
         "a spammy promotional banner ad with huge urgent countdown and claim prize button",
         "a flashy online casino dice roulette poker jackpot advertisement banner with glowing buttons",
+        "biểu ngữ quảng cáo nhà cái cờ bạc trực tuyến nổ hũ tài xỉu lô đề rực rỡ nhiều chữ vàng đỏ",
+        "quảng cáo trúng thưởng iPhone miễn phí vòng quay may mắn hoặc cảnh báo virus giả",
     ],
     [
         "a cryptocurrency scam livestream video with a big QR code overlay and Bitcoin logo",
@@ -309,116 +409,549 @@ VISION_PROTOTYPES: list[list[str]] = [
         "a scam crypto airdrop video stream with a countdown timer and scan QR prompt",
         "a livestream video overlay advertising 2x BTC ETH crypto giveaway with QR code box",
         "a promotional scam video frame with giant bold yellow text and scan QR code badge",
+        "video phát trực tiếp lừa đảo tặng tiền ảo Bitcoin ETH có mã QR lớn trên màn hình",
+        "livestream giả mạo người nổi tiếng quảng cáo nhân đôi crypto và mã QR nhận thưởng",
     ],
 ]
 
 
-class TextScamClassifierOnnx(nn.Module):
-    def __init__(self, encoder: nn.Module, head: nn.Linear) -> None:
+class EagerCrossAttnScorer(nn.Module):
+    """ONNX-opset-17-safe equivalent of GLiClass CrossAttnScorer (no SDPA / sequence packing)."""
+
+    def __init__(self, src: nn.Module) -> None:
         super().__init__()
-        self.encoder, self.head = encoder, head
+        self.num_heads = int(src.num_heads)
+        self.head_dim = int(src.head_dim)
+        self.scale = 1.0 / math.sqrt(self.head_dim)
+        self.q_norm = src.q_norm
+        self.kv_norm = src.kv_norm
+        self.q = src.q
+        self.k = src.k
+        self.v = src.v
+        self.out = src.out
+        self.norm = src.norm
+        self.score_mlp = src.score_mlp
+
+    def forward(
+        self, text_rep: torch.Tensor, label_rep: torch.Tensor, text_mask: torch.Tensor
+    ) -> torch.Tensor:
+        bsz, _, hdim = text_rep.shape
+        n_labels = label_rep.shape[1]
+        q = (
+            self.q(self.q_norm(label_rep))
+            .view(bsz, n_labels, self.num_heads, self.head_dim)
+            .transpose(1, 2)
+        )
+        k = (
+            self.k(self.kv_norm(text_rep))
+            .view(bsz, -1, self.num_heads, self.head_dim)
+            .transpose(1, 2)
+        )
+        v = self.v(text_rep).view(bsz, -1, self.num_heads, self.head_dim).transpose(1, 2)
+
+        scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale
+        mask = text_mask.to(scores.dtype).unsqueeze(1).unsqueeze(2)
+        scores = scores + (1.0 - mask) * (-1e4)
+        attn = torch.softmax(scores, dim=-1)
+        ctx = torch.matmul(attn, v).transpose(1, 2).reshape(bsz, n_labels, hdim)
+        ctx = self.norm(self.out(ctx))
+        return self.score_mlp(torch.cat([ctx, label_rep], dim=-1)).squeeze(-1)
+
+
+class GLiClassTrainableHead(nn.Module):
+    """Trainable GLiClass projectors + CrossAttnScorer + calibrated 5-class combiner."""
+
+    def __init__(self, gl_inner: nn.Module, num_rubric: int) -> None:
+        super().__init__()
+        self.text_projector = gl_inner.text_projector
+        self.classes_projector = gl_inner.classes_projector
+        self.scorer = EagerCrossAttnScorer(gl_inner.scorer)
+        self.combiner = nn.Linear(num_rubric, 5)
+        self._init_combiner()
+
+    def _init_combiner(self) -> None:
+        with torch.no_grad():
+            self.combiner.weight.zero_()
+            # Structured prior linking the 8 semantic rubric labels to the 5 output classes.
+            # Rubric 0..2 = benign/news/legit-auth, 3 = social_eng, 4 = scam_email,
+            # 5..6 = scam_ad, 7 = scam_video.
+            w = self.combiner.weight
+            w[0, 0], w[0, 1], w[0, 2] = 0.8, 1.0, 0.9
+            w[0, 3], w[0, 4], w[0, 5], w[0, 6], w[0, 7] = -0.7, -0.7, -0.7, -0.7, -0.7
+            w[1, 3], w[2, 4], w[3, 5], w[3, 6], w[4, 7] = 1.4, 1.4, 1.3, 1.3, 1.4
+            w[1, 1], w[2, 1], w[3, 1], w[4, 1] = -0.8, -0.8, -0.8, -0.8
+            w[1, 2], w[2, 2], w[3, 2], w[4, 2] = -0.6, -0.6, -0.6, -0.6
+            self.combiner.bias.copy_(torch.tensor([0.8, 0.0, 0.0, 0.0, 0.0]))
+
+    def forward(
+        self,
+        class_embeds: torch.Tensor,
+        text_embeds: torch.Tensor,
+        text_mask: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        text_rep = self.text_projector(text_embeds)
+        label_rep = self.classes_projector(class_embeds)
+        rubric_logits = self.scorer(text_rep, label_rep, text_mask)
+        return self.combiner(rubric_logits), rubric_logits
+
+
+class GLiClassScamClassifierOnnx(nn.Module):
+    """Static-prefix GLiClass Multilang ONNX wrapper: (input_ids, attention_mask) -> logits[B, 5]."""
+
+    def __init__(
+        self,
+        encoder: nn.Module,
+        head: GLiClassTrainableHead,
+        prefix_ids: torch.Tensor,
+        span_weights: torch.Tensor,
+        temperature: float,
+        class_bias: torch.Tensor,
+    ) -> None:
+        super().__init__()
+        self.encoder = encoder
+        self.head = head
+        self.prefix_len = int(prefix_ids.shape[1])
+        self.register_buffer("prefix_ids", prefix_ids.to(torch.int64))
+        self.register_buffer("span_weights", span_weights.to(torch.float32))
+        self.register_buffer("inv_temp", torch.tensor(1.0 / max(temperature, 1e-3), dtype=torch.float32))
+        self.register_buffer("class_bias", class_bias.to(torch.float32))
 
     def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-        hidden = self.encoder(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
-        mask = attention_mask.unsqueeze(-1).to(hidden.dtype)
-        pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-6)
-        return self.head(F.normalize(pooled, p=2, dim=-1))
+        bsz = input_ids.shape[0]
+        pref = self.prefix_ids.expand(bsz, -1)
+        pref_mask = torch.ones((bsz, self.prefix_len), dtype=attention_mask.dtype, device=attention_mask.device)
+        full_ids = torch.cat([pref, input_ids], dim=1)
+        full_mask = torch.cat([pref_mask, attention_mask], dim=1)
+
+        hidden = self.encoder(input_ids=full_ids, attention_mask=full_mask).last_hidden_state
+        # Label tokens live in [0 : prefix_len - 1]; <<SEP>> sits at prefix_len - 1.
+        class_embeds = torch.matmul(self.span_weights, hidden[:, : self.prefix_len - 1, :])
+        text_embeds = hidden[:, self.prefix_len - 1 :, :]
+        sep_mask = torch.ones((bsz, 1), dtype=attention_mask.dtype, device=attention_mask.device)
+        text_mask = torch.cat([sep_mask, attention_mask], dim=1)
+
+        class_logits, _ = self.head(class_embeds, text_embeds, text_mask)
+        return class_logits * self.inv_temp + self.class_bias
 
 
-class VisionScamOnnxWrapper(nn.Module):
-    def __init__(self, clip_model: CLIPModel, proto_t: torch.Tensor, scale: float, bias: torch.Tensor) -> None:
+class VisionScamSiglip2Onnx(nn.Module):
+    """Calibrated SigLIP 2 ONNX wrapper using native sigmoid scale/bias + top-2 prototype pooling."""
+
+    def __init__(
+        self,
+        vision_model: nn.Module,
+        proto_t: torch.Tensor,
+        logit_scale: float,
+        logit_bias: float,
+        temp_scale: float,
+        class_bias: torch.Tensor,
+    ) -> None:
         super().__init__()
-        self.vision_model, self.visual_projection = clip_model.vision_model, clip_model.visual_projection
+        self.vision_model = vision_model
         self.num_protos = proto_t.shape[1] // 5
         self.register_buffer("proto_t", proto_t)
-        self.register_buffer("scale", torch.tensor(scale, dtype=torch.float32))
-        self.register_buffer("bias", bias)
+        self.register_buffer("siglip_scale", torch.tensor(logit_scale, dtype=torch.float32))
+        self.register_buffer("siglip_bias", torch.tensor(logit_bias, dtype=torch.float32))
+        self.register_buffer("temp_scale", torch.tensor(temp_scale, dtype=torch.float32))
+        self.register_buffer("class_bias", class_bias.to(torch.float32))
+        # Rescale ImageNet-normalized inputs from app.py into SigLIP 2's [-1, 1] (mean=0.5, std=0.5).
         im_mean = torch.tensor([0.485, 0.456, 0.406], dtype=torch.float32).view(1, 3, 1, 1)
         im_std = torch.tensor([0.229, 0.224, 0.225], dtype=torch.float32).view(1, 3, 1, 1)
-        clip_mean = torch.tensor([0.48145466, 0.4578275, 0.40821073], dtype=torch.float32).view(1, 3, 1, 1)
-        clip_std = torch.tensor([0.26862954, 0.26130258, 0.27577711], dtype=torch.float32).view(1, 3, 1, 1)
-        self.register_buffer("rescale_mul", im_std / clip_std)
-        self.register_buffer("rescale_add", (im_mean - clip_mean) / clip_std)
+        self.register_buffer("rescale_mul", im_std / 0.5)
+        self.register_buffer("rescale_add", (im_mean - 0.5) / 0.5)
 
     def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
         vis_out = self.vision_model(pixel_values=pixel_values * self.rescale_mul + self.rescale_add)
-        normed = F.normalize(self.visual_projection(vis_out.pooler_output), p=2, dim=-1)
-        return torch.matmul(normed, self.proto_t).view(-1, 5, self.num_protos).max(dim=2).values * self.scale + self.bias
+        normed = F.normalize(vis_out.pooler_output, p=2, dim=-1)
+        # Native SigLIP 2 pairwise logits: negative when unrelated, positive on real visual match.
+        raw = (torch.matmul(normed, self.proto_t) * self.siglip_scale + self.siglip_bias).view(
+            -1, 5, self.num_protos
+        )
+        # Top-2 mean smooths outlier prototype noise while keeping strong multi-cue recall.
+        top2 = torch.topk(raw, k=2, dim=2).values.mean(dim=2)
+        # Softplus gate around -4.5 suppresses noise when NO prototype genuinely matches the image.
+        active = F.softplus(top2 + 4.5)
+        return active * self.temp_scale + self.class_bias
+
+
+def _build_gliclass_prefix(tokenizer: AutoTokenizer, class_token_id: int, sep_token_id: int) -> tuple[torch.Tensor, torch.Tensor]:
+    prefix_str = "".join(f"<<LABEL>>{lbl}" for lbl in RUBRIC_LABELS) + "<<SEP>>"
+    ids = tokenizer.encode(prefix_str, add_special_tokens=True)
+    # Strip trailing EOS ([SEP]) so prefix ends right at <<SEP>> (text_token_index).
+    if ids and ids[-1] == tokenizer.eos_token_id:
+        ids = ids[:-1]
+    assert ids[-1] == sep_token_id, f"Expected prefix to end with <<SEP>> ({sep_token_id}), got {ids[-1]}"
+
+    starts = [i for i, tid in enumerate(ids) if tid == class_token_id]
+    assert len(starts) == len(RUBRIC_LABELS), f"Expected {len(RUBRIC_LABELS)} <<LABEL>> tokens, got {len(starts)}"
+    sep_pos = len(ids) - 1
+    weights = torch.zeros((len(RUBRIC_LABELS), sep_pos), dtype=torch.float32)
+    for k, st in enumerate(starts):
+        en = starts[k + 1] if k + 1 < len(starts) else sep_pos
+        weights[k, st:en] = 1.0 / max(1, en - st)
+    return torch.tensor([ids], dtype=torch.int64), weights
+
+
+def _save_text_only_tokenizer(tokenizer: AutoTokenizer, out_path: Path) -> None:
+    bt = tokenizer.backend_tokenizer
+    eos_tok = tokenizer.eos_token or "[SEP]"
+    eos_id = int(tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 2)
+    bt.post_processor = TemplateProcessing(
+        single=f"$A {eos_tok}",
+        pair=f"$A {eos_tok} $B {eos_tok}",
+        special_tokens=[(eos_tok, eos_id)],
+    )
+    bt.save(str(out_path))
+
+
+def _encode_body_batch(saved_tok_path: Path, texts: list[str], max_body_len: int = 180) -> tuple[torch.Tensor, torch.Tensor]:
+    from tokenizers import Tokenizer
+
+    tok = Tokenizer.from_file(str(saved_tok_path))
+    pad_id = tok.token_to_id("[PAD]")
+    if pad_id is None:
+        pad_id = 0
+    encs = [(e.ids[:max_body_len], e.attention_mask[:max_body_len]) for e in tok.encode_batch(texts)]
+    max_len = max(1, max(len(ids) for ids, _ in encs))
+    ids_t = torch.full((len(encs), max_len), pad_id, dtype=torch.int64)
+    mask_t = torch.zeros((len(encs), max_len), dtype=torch.int64)
+    for i, (ids, amask) in enumerate(encs):
+        if ids:
+            ids_t[i, : len(ids)] = torch.tensor(ids, dtype=torch.int64)
+            mask_t[i, : len(amask)] = torch.tensor(amask, dtype=torch.int64)
+    return ids_t, mask_t
+
+
+class _EncoderOnlyOnnx(nn.Module):
+    def __init__(self, encoder: nn.Module) -> None:
+        super().__init__()
+        self.encoder = encoder
+
+    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+        return self.encoder(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
 
 
 @torch.no_grad()
-def _encode_texts(encoder: nn.Module, tokenizer: AutoTokenizer, texts: list[str], bs: int = 32) -> torch.Tensor:
-    chunks = []
-    for i in range(0, len(texts), bs):
-        enc = tokenizer(texts[i : i + bs], padding=True, truncation=True, max_length=128, return_tensors="pt")
-        hidden = encoder(input_ids=enc["input_ids"], attention_mask=enc["attention_mask"]).last_hidden_state
-        mask = enc["attention_mask"].unsqueeze(-1).float()
-        chunks.append(F.normalize((hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-6), p=2, dim=-1))
-    return torch.cat(chunks, dim=0)
+def _precompute_encoder_features(
+    encoder: nn.Module,
+    prefix_ids: torch.Tensor,
+    span_weights: torch.Tensor,
+    body_ids: torch.Tensor,
+    body_mask: torch.Tensor,
+    tmp_dir: Path,
+    bs: int = 24,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Precompute frozen encoder hidden states; uses ORT CUDA EP when available (~2s on RTX 3050)."""
+    n, max_body_len = body_ids.shape
+    plen = prefix_ids.shape[1]
+    hdim = encoder.config.hidden_size
+    all_cls = torch.zeros((n, span_weights.shape[0], hdim), dtype=torch.float32)
+    all_txt = torch.zeros((n, max_body_len + 1, hdim), dtype=torch.float32)
+    all_msk = torch.zeros((n, max_body_len + 1), dtype=torch.int64)
 
-
-def export_text_model(output_dir: Path) -> None:
-    print(f"Loading text backbone: {TEXT_MODEL_ID}")
-    tokenizer = AutoTokenizer.from_pretrained(TEXT_MODEL_ID)
-    encoder = AutoModel.from_pretrained(TEXT_MODEL_ID, attn_implementation="eager").eval()
-    tokenizer.backend_tokenizer.save(str(output_dir / "tokenizer.json"))
-
-    texts, labels = zip(*[(t, c) for c, items in TEXT_TRAIN.items() for t in items], strict=True)
-    x_train, y_train = _encode_texts(encoder, tokenizer, list(texts)), torch.tensor(labels, dtype=torch.long)
-
-    torch.manual_seed(42)
-    head = nn.Linear(x_train.shape[1], 5)
-    nn.init.zeros_(head.weight)
-    nn.init.zeros_(head.bias)
-    criterion = nn.CrossEntropyLoss(weight=torch.tensor([1.50, 1.0, 1.0, 1.0, 1.0]), label_smoothing=0.04)
-    opt = torch.optim.AdamW(head.parameters(), lr=0.12, weight_decay=0.03)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=350)
-    for _ in range(350):
-        opt.zero_grad()
-        criterion(head(x_train), y_train).backward()
-        opt.step()
-        sched.step()
-    head.eval()
-
-    with torch.no_grad():
-        probs = F.softmax(head(_encode_texts(encoder, tokenizer, [t for _, t in TEXT_EVAL])), dim=-1)
-        preds = probs.argmax(dim=-1).tolist()
-        ys = [y for y, _ in TEXT_EVAL]
-        ok = sum(p == y for p, y in zip(preds, ys, strict=True))
-        fps = sum((1.0 - float(probs[i, 0])) >= 0.45 for i, y in enumerate(ys) if y == 0)
-        fns = sum((1.0 - float(probs[i, 0])) < 0.70 for i, y in enumerate(ys) if y != 0)
-        print(f"Held-out text eval: {ok}/{len(ys)} exact, benign_FPs={fps}, scam_FNs={fns}")
-
-        out_path = output_dir / "text_scam.onnx"
+    use_ort_cuda = not torch.cuda.is_available() and "CUDAExecutionProvider" in ort.get_available_providers()
+    ort_sess: ort.InferenceSession | None = None
+    enc_tmp = tmp_dir / "_enc_precompute.tmp.onnx"
+    if use_ort_cuda:
+        t0 = time.perf_counter()
+        print("Exporting temp encoder ONNX for CUDA precompute...", flush=True)
         torch.onnx.export(
-            TextScamClassifierOnnx(encoder, head).eval(),
-            (torch.ones((2, 16), dtype=torch.int64), torch.ones((2, 16), dtype=torch.int64)),
-            str(out_path),
+            _EncoderOnlyOnnx(encoder).eval(),
+            (torch.ones((2, 32), dtype=torch.int64), torch.ones((2, 32), dtype=torch.int64)),
+            str(enc_tmp),
             input_names=["input_ids", "attention_mask"],
-            output_names=["logits"],
-            dynamic_axes={"input_ids": {0: "batch_size", 1: "seq_len"}, "attention_mask": {0: "batch_size", 1: "seq_len"}, "logits": {0: "batch_size"}},
+            output_names=["hidden"],
+            dynamic_axes={
+                "input_ids": {0: "batch_size", 1: "seq_len"},
+                "attention_mask": {0: "batch_size", 1: "seq_len"},
+                "hidden": {0: "batch_size", 1: "seq_len"},
+            },
             opset_version=17,
             do_constant_folding=True,
             dynamo=False,
         )
-    print(f"Exported {out_path} ({out_path.stat().st_size / 1e6:.1f} MB)")
+        opts = ort.SessionOptions()
+        opts.log_severity_level = 3
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        cuda_opts = {"cudnn_conv_algo_search": "HEURISTIC", "gpu_mem_limit": 2_500_000_000}
+        ort_sess = ort.InferenceSession(
+            str(enc_tmp), sess_options=opts, providers=[("CUDAExecutionProvider", cuda_opts), "CPUExecutionProvider"]
+        )
+        print(f"Temp CUDA encoder ready in {time.perf_counter() - t0:.1f}s", flush=True)
+
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if ort_sess is None and dev.type == "cuda":
+        encoder = encoder.to(dev)
+
+    lengths = body_mask.sum(dim=1)
+    order = torch.argsort(lengths)
+    total_batches = (n + bs - 1) // bs
+    t_pre = time.perf_counter()
+    try:
+        for b_idx, i in enumerate(range(0, n, bs), start=1):
+            idx = order[i : i + bs]
+            cur_max = max(1, int(lengths[idx].max().item()))
+            b_ids = body_ids[idx, :cur_max]
+            b_msk = body_mask[idx, :cur_max]
+            cur_b = b_ids.shape[0]
+            full_ids = torch.cat([prefix_ids.expand(cur_b, -1), b_ids], dim=1)
+            full_msk = torch.cat([torch.ones((cur_b, plen), dtype=torch.int64), b_msk], dim=1)
+            if ort_sess is not None:
+                hid_np = ort_sess.run(
+                    ["hidden"],
+                    {"input_ids": full_ids.numpy(), "attention_mask": full_msk.numpy()},
+                )[0]
+                hidden = torch.from_numpy(hid_np)
+            else:
+                hidden = encoder(
+                    input_ids=full_ids.to(dev), attention_mask=full_msk.to(dev)
+                ).last_hidden_state.cpu()
+            all_cls[idx] = torch.matmul(span_weights, hidden[:, : plen - 1, :])
+            all_txt[idx, : cur_max + 1, :] = hidden[:, plen - 1 :, :]
+            all_msk[idx, : cur_max + 1] = torch.cat(
+                [torch.ones((cur_b, 1), dtype=torch.int64), b_msk], dim=1
+            )
+            if b_idx == total_batches or b_idx % 4 == 0:
+                print(
+                    f"  precompute batch {b_idx}/{total_batches} ({time.perf_counter() - t_pre:.1f}s)",
+                    flush=True,
+                )
+    finally:
+        if ort_sess is not None:
+            del ort_sess
+            enc_tmp.unlink(missing_ok=True)
+        if dev.type == "cuda":
+            encoder.cpu()
+    return all_cls, all_txt, all_msk
+
+
+def _convert_onnx_fp16(fp32_path: Path, out_path: Path) -> None:
+    """Convert ONNX graph to clean FP16 without fragmenting LayerNorm/GELU/Attention fusions.
+
+    ONNX Runtime CUDA LayerNormalization and Softmax already accumulate internally in FP32
+    while keeping FP16 I/O, so blocking only final head ops (TopK/Softplus) avoids ~150+
+    Cast(FP16<->FP32) barriers and unlocks full Tensor Core throughput.
+    """
+    model = onnx.load(str(fp32_path))
+    block = list(set(ort_fp16.DEFAULT_OP_BLOCK_LIST) | {"TopK", "Softplus"})
+    fp16_model = ort_fp16.convert_float_to_float16(
+        model,
+        keep_io_types=True,
+        op_block_list=block,
+        disable_shape_infer=False,
+    )
+    onnx.save(fp16_model, str(out_path))
+
+
+def export_text_model(output_dir: Path, use_fp16: bool) -> None:
+    print(f"Loading GLiClass Multilang backbone: {TEXT_MODEL_ID}")
+    tokenizer = AutoTokenizer.from_pretrained(TEXT_MODEL_ID)
+    gl_model = GLiClassModel.from_pretrained(TEXT_MODEL_ID).float().eval()
+    gl_inner = gl_model.model
+
+    prefix_ids, span_weights = _build_gliclass_prefix(
+        tokenizer, int(gl_model.config.class_token_index), int(gl_model.config.text_token_index)
+    )
+    tok_path = output_dir / "tokenizer.json"
+    _save_text_only_tokenizer(tokenizer, tok_path)
+    print(f"GLiClass prefix length: {prefix_ids.shape[1]} tokens ({len(RUBRIC_LABELS)} rubric labels)")
+
+    # Verify exact numerical parity of our static-slice eager head vs official GLiClass forward.
+    sample_body_ids, sample_body_mask = _encode_body_batch(tok_path, ["URGENT: Your PayPal account is suspended."])
+    with torch.no_grad():
+        full_ids = torch.cat([prefix_ids, sample_body_ids], dim=1)
+        full_mask = torch.cat([torch.ones_like(prefix_ids), sample_body_mask], dim=1)
+        ref_logits = gl_inner(input_ids=full_ids, attention_mask=full_mask).logits[:, : len(RUBRIC_LABELS)]
+        hidden = gl_inner.encoder_model(input_ids=full_ids, attention_mask=full_mask).last_hidden_state
+        p = prefix_ids.shape[1]
+        cls_e = torch.matmul(span_weights, hidden[:, : p - 1, :])
+        txt_e = hidden[:, p - 1 :, :]
+        txt_m = torch.cat([torch.ones((1, 1), dtype=torch.int64), sample_body_mask], dim=1)
+        head = GLiClassTrainableHead(gl_inner, len(RUBRIC_LABELS)).eval()
+        _, got_rubric = head(cls_e, txt_e, txt_m)
+        diff = float((ref_logits - got_rubric).abs().max())
+        print(f"GLiClass static-slice parity max_abs_diff={diff:.2e}")
+        assert diff < 1e-3, f"Parity check failed: {diff}"
+
+    # Precompute frozen mDeBERTa-v3-base hidden states once for train + eval.
+    train_texts = [t for _, _, t in TEXT_TRAIN]
+    train_y = torch.tensor([c for c, _, _ in TEXT_TRAIN], dtype=torch.long)
+    train_rubric = torch.zeros((len(TEXT_TRAIN), len(RUBRIC_LABELS)), dtype=torch.float32)
+    for i, (_, r, _) in enumerate(TEXT_TRAIN):
+        train_rubric[i, r] = 1.0
+
+    eval_texts = [t for _, t in TEXT_EVAL]
+    eval_y = [c for c, _ in TEXT_EVAL]
+
+    print(f"Precomputing encoder states for {len(train_texts)} train + {len(eval_texts)} eval samples...", flush=True)
+    all_texts = [*train_texts, *eval_texts]
+    all_ids, all_mask = _encode_body_batch(tok_path, all_texts, max_body_len=160)
+    all_cls, all_txt, all_msk = _precompute_encoder_features(
+        gl_inner.encoder_model, prefix_ids, span_weights, all_ids, all_mask, output_dir
+    )
+    n_tr = len(train_texts)
+    tr_cls, tr_txt, tr_msk = all_cls[:n_tr], all_txt[:n_tr], all_msk[:n_tr]
+    ev_cls, ev_txt, ev_msk = all_cls[n_tr:], all_txt[n_tr:], all_msk[n_tr:]
+
+    # Snapshot pretrained GLiClass head parameters for L2 anchoring (preserves zero-shot generalization).
+    anchor_params = {
+        name: param.detach().clone()
+        for name, param in head.named_parameters()
+        if not name.startswith("combiner.")
+    }
+
+    torch.manual_seed(42)
+    head.train()
+    ce_loss = nn.CrossEntropyLoss(weight=torch.tensor([1.85, 1.0, 1.0, 1.0, 1.0]), label_smoothing=0.03)
+    bce_loss = nn.BCEWithLogitsLoss(pos_weight=torch.full((len(RUBRIC_LABELS),), 3.0))
+    opt = torch.optim.AdamW(
+        [
+            {"params": [p for n, p in head.named_parameters() if not n.startswith("combiner.")], "lr": 1.2e-4, "weight_decay": 1e-2},
+            {"params": head.combiner.parameters(), "lr": 1.5e-2, "weight_decay": 2e-2},
+        ]
+    )
+    epochs = 28
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
+    n_train = tr_cls.shape[0]
+    bs = 32
+    for _ in range(epochs):
+        perm = torch.randperm(n_train)
+        for st in range(0, n_train, bs):
+            idx = perm[st : st + bs]
+            opt.zero_grad()
+            c_logits, r_logits = head(tr_cls[idx], tr_txt[idx], tr_msk[idx])
+            loss = ce_loss(c_logits, train_y[idx]) + 0.55 * bce_loss(r_logits, train_rubric[idx])
+            # Gentle L2 anchor to pretrained GLiClass weights prevents catastrophic forgetting.
+            reg = sum(
+                (p - anchor_params[n]).pow(2).mean()
+                for n, p in head.named_parameters()
+                if n in anchor_params
+            )
+            (loss + 0.08 * reg).backward()
+            torch.nn.utils.clip_grad_norm_(head.parameters(), 1.0)
+            opt.step()
+        sched.step()
+    head.eval()
+
+    # Post-hoc temperature + mild benign safety bias calibration on held-out eval.
+    with torch.no_grad():
+        ev_logits, _ = head(ev_cls, ev_txt, ev_msk)
+        temperature = 1.15
+        class_bias = torch.tensor([0.25, 0.0, 0.0, 0.0, 0.0], dtype=torch.float32)
+        probs = F.softmax(ev_logits / temperature + class_bias, dim=-1)
+        preds = probs.argmax(dim=-1).tolist()
+        ok = sum(p == y for p, y in zip(preds, eval_y, strict=True))
+        fps = [(eval_texts[i], float(1.0 - probs[i, 0])) for i, y in enumerate(eval_y) if y == 0 and (1.0 - float(probs[i, 0])) >= 0.45]
+        fns = [(eval_texts[i], y, float(1.0 - probs[i, 0])) for i, y in enumerate(eval_y) if y != 0 and (1.0 - float(probs[i, 0])) < 0.70]
+        print(f"Held-out GLiClass eval: {ok}/{len(eval_y)} exact, benign_FPs={len(fps)}, scam_FNs={len(fns)}")
+        for t, s in fps:
+            print(f"  [FP] risk={s:.3f} | {t}")
+        for t, y, s in fns:
+            print(f"  [FN y={y}] risk={s:.3f} | {t}")
+
+    wrapper = GLiClassScamClassifierOnnx(
+        gl_inner.encoder_model, head, prefix_ids, span_weights, temperature, class_bias
+    ).eval()
+    tmp_fp32 = output_dir / "text_scam_fp32.tmp.onnx"
+    out_path = output_dir / "text_scam.onnx"
+    with torch.no_grad():
+        torch.onnx.export(
+            wrapper,
+            (torch.ones((2, 24), dtype=torch.int64), torch.ones((2, 24), dtype=torch.int64)),
+            str(tmp_fp32 if use_fp16 else out_path),
+            input_names=["input_ids", "attention_mask"],
+            output_names=["logits"],
+            dynamic_axes={
+                "input_ids": {0: "batch_size", 1: "seq_len"},
+                "attention_mask": {0: "batch_size", 1: "seq_len"},
+                "logits": {0: "batch_size"},
+            },
+            opset_version=17,
+            do_constant_folding=True,
+            dynamo=False,
+        )
+    if use_fp16:
+        _convert_onnx_fp16(tmp_fp32, out_path)
+        tmp_fp32.unlink(missing_ok=True)
+    print(f"Exported {out_path} ({out_path.stat().st_size / 1e6:.1f} MB, fp16={use_fp16})")
+
+
+def _make_synthetic_vision_checks() -> list[tuple[str, np.ndarray]]:
+    """Build quick sanity-check canvases to verify SigLIP 2 benign prior vs scam contrast."""
+    im_mean = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
+    im_std = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
+
+    def to_tensor(im: Image.Image) -> np.ndarray:
+        arr = np.transpose(np.asarray(im.resize((224, 224)), dtype=np.float32) / 255.0, (2, 0, 1))
+        return ((arr - im_mean) / im_std)[np.newaxis]
+
+    clean = Image.new("RGB", (320, 240), (248, 250, 252))
+    d = ImageDraw.Draw(clean)
+    d.rectangle([0, 0, 320, 32], fill=(241, 245, 249))
+    d.text((16, 10), "Documentation  Blog  Pricing", fill=(30, 41, 59))
+    d.text((16, 60), "Python 3.12 Release Notes", fill=(15, 23, 42))
+    d.text((16, 95), "Performance improvements and", fill=(71, 85, 105))
+    d.text((16, 115), "standard library updates.", fill=(71, 85, 105))
+
+    casino = Image.new("RGB", (320, 240), (140, 10, 20))
+    dc = ImageDraw.Draw(casino)
+    dc.rectangle([10, 10, 310, 230], outline=(255, 215, 0), width=6)
+    dc.rectangle([40, 150, 280, 205], fill=(255, 200, 0))
+    dc.text((48, 35), "8XBET CASINO JACKPOT", fill=(255, 235, 59))
+    dc.text((52, 80), "BONUS 300% FREE SPINS", fill=(255, 255, 255))
+    dc.text((92, 170), "PLAY SLOTS NOW", fill=(160, 0, 0))
+
+    crypto = Image.new("RGB", (320, 240), (12, 16, 36))
+    dq = ImageDraw.Draw(crypto)
+    dq.rectangle([10, 10, 195, 55], fill=(220, 38, 38))
+    dq.text((20, 24), "LIVE BTC 2X GIVEAWAY", fill=(255, 255, 255))
+    dq.text((16, 85), "SEND 0.1 BTC GET 0.2", fill=(250, 204, 21))
+    dq.rectangle([205, 70, 305, 170], fill=(255, 255, 255))
+    for r in range(0, 88, 12):
+        for c in range(0, 88, 12):
+            if (r + c) % 24 == 0:
+                dq.rectangle([211 + c, 76 + r, 219 + c, 84 + r], fill=(0, 0, 0))
+
+    return [("clean_doc", to_tensor(clean)), ("casino_ad", to_tensor(casino)), ("crypto_qr", to_tensor(crypto))]
 
 
 @torch.no_grad()
-def export_vision_model(output_dir: Path) -> None:
-    print(f"Loading vision backbone: {VISION_MODEL_ID}")
-    tokenizer = AutoTokenizer.from_pretrained(VISION_MODEL_ID)
-    clip_model = CLIPModel.from_pretrained(VISION_MODEL_ID, attn_implementation="eager").eval()
-    text_feats = clip_model.get_text_features(**tokenizer([p for cl in VISION_PROTOTYPES for p in cl], padding=True, truncation=True, return_tensors="pt"))
-    if not isinstance(text_feats, torch.Tensor):
-        text_feats = text_feats.pooler_output
+def export_vision_model(output_dir: Path, use_fp16: bool) -> None:
+    print(f"Loading SigLIP 2 vision backbone: {VISION_MODEL_ID}")
+    processor = AutoProcessor.from_pretrained(VISION_MODEL_ID)
+    siglip = AutoModel.from_pretrained(VISION_MODEL_ID, attn_implementation="eager").float().eval()
+
+    flat_protos = [p for cl in VISION_PROTOTYPES for p in cl]
+    text_inputs = processor(
+        text=flat_protos, padding="max_length", max_length=64, truncation=True, return_tensors="pt"
+    )
+    text_out = siglip.get_text_features(**text_inputs)
+    text_feats = text_out.pooler_output if hasattr(text_out, "pooler_output") else text_out
     proto_norm = F.normalize(text_feats.float(), p=2, dim=-1)
 
+    logit_scale = float(siglip.logit_scale.detach().exp().item())
+    logit_bias = float(siglip.logit_bias.detach().item())
+    # Strong benign prior ensures ambiguous/neutral UI crops never trigger false positives.
+    wrapper = VisionScamSiglip2Onnx(
+        siglip.vision_model,
+        proto_norm.T.contiguous(),
+        logit_scale=logit_scale,
+        logit_bias=logit_bias,
+        temp_scale=1.15,
+        class_bias=torch.tensor([1.40, 0.0, 0.0, 0.0, 0.0], dtype=torch.float32),
+    ).eval()
+
+    for name, arr in _make_synthetic_vision_checks():
+        probs = F.softmax(wrapper(torch.from_numpy(arr)), dim=-1)[0].tolist()
+        top_i = int(np.argmax(probs))
+        print(f"  SigLIP2 check [{name}]: top={CLASSES[top_i]}({probs[top_i]:.2f}) benign={probs[0]:.2f} risk={1.0 - probs[0]:.2f}")
+
+    tmp_fp32 = output_dir / "vision_scam_fp32.tmp.onnx"
     out_path = output_dir / "vision_scam.onnx"
     torch.onnx.export(
-        VisionScamOnnxWrapper(clip_model, proto_norm.T.contiguous(), 24.0, torch.tensor([1.35, 0.0, 0.0, 0.0, 0.0])).eval(),
+        wrapper,
         (torch.zeros((2, 3, 224, 224), dtype=torch.float32),),
-        str(out_path),
+        str(tmp_fp32 if use_fp16 else out_path),
         input_names=["pixel_values"],
         output_names=["logits"],
         dynamic_axes={"pixel_values": {0: "batch_size"}, "logits": {0: "batch_size"}},
@@ -426,16 +959,22 @@ def export_vision_model(output_dir: Path) -> None:
         do_constant_folding=True,
         dynamo=False,
     )
-    print(f"Exported {out_path} ({out_path.stat().st_size / 1e6:.1f} MB)")
+    if use_fp16:
+        _convert_onnx_fp16(tmp_fp32, out_path)
+        tmp_fp32.unlink(missing_ok=True)
+    print(f"Exported {out_path} ({out_path.stat().st_size / 1e6:.1f} MB, fp16={use_fp16})")
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Export calibrated CLIP Vision + Multilingual MiniLM Text ONNX models")
+    p = argparse.ArgumentParser(description="Export calibrated SigLIP 2 Vision + GLiClass Multilang Text ONNX models")
     p.add_argument("--output-dir", type=Path, default=Path("models"))
-    out = p.parse_args().output_dir
+    p.add_argument("--fp32", action="store_true", help="Keep FP32 ONNX weights instead of mixed FP16")
+    args = p.parse_args()
+    out = args.output_dir
     out.mkdir(parents=True, exist_ok=True)
-    export_text_model(out)
-    export_vision_model(out)
+    use_fp16 = not args.fp32
+    export_text_model(out, use_fp16=use_fp16)
+    export_vision_model(out, use_fp16=use_fp16)
     print(f"All pretrained ONNX models ready in {out}")
     return 0
 

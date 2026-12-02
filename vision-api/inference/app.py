@@ -6,6 +6,7 @@ import asyncio
 import io
 import logging
 import os
+import re
 import time
 import unicodedata
 from collections.abc import AsyncIterator, Sequence
@@ -23,6 +24,11 @@ from PIL import Image, ImageDraw, UnidentifiedImageError
 from starlette.websockets import WebSocketState
 from tokenizers import Tokenizer
 
+try:
+    import cv2
+except ImportError:
+    cv2 = None  # type: ignore[assignment]
+
 ort.set_default_logger_severity(3)
 logger = logging.getLogger(__name__)
 
@@ -31,6 +37,14 @@ IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
 FIXTURE_TEXT_KEY = "antiscam_text"
 CUDA_OPTS = {"cudnn_conv_algo_search": "HEURISTIC", "gpu_mem_limit": 2_500_000_000}
+_FAST_CUE_RE = re.compile(
+    r"(otp|chuy[eể]n\s*kho[aả]n|chuyen\s*khoan|kh[oó]a|khoa|m[aậ]t\s*kh[aẩ]u|mat\s*khau|"
+    r"nh[aà]\s*c[aá]i|nha\s*cai|n[oổ]\s*h[uũ]|no\s*hu|t[aà]i\s*x[iỉ]u|tai\s*xiu|l[oô]\s*[đd][eề]|"
+    r"tr[uú]ng\s*th[uưở][oở]ng|vay\s*(nhanh|ti[eề]n)|virus|malware|suspend|verify|password|"
+    r"urgent|wire|gift\s*card|giveaway|airdrop|bitcoin|btc|eth|usdt|casino|slot|jackpot|bet|"
+    r"8xbet|shbet|sunwin|kubet|789bet|f8bet|new88|hi88|okvip|go88|hitclub|mb66|qr)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(slots=True)
@@ -124,45 +138,53 @@ def _to_tensor(canvas: Image.Image) -> np.ndarray:
     )
 
 
-def preprocess_vision(rgb: np.ndarray) -> np.ndarray:
+def preprocess_vision(rgb: np.ndarray, size: int = 224) -> np.ndarray:
     h, w = rgb.shape[:2]
-    s = min(224.0 / w, 224.0 / h)
-    nw, nh = max(1, min(224, round(w * s))), max(1, min(224, round(h * s)))
-    canvas = Image.new("RGB", (224, 224), (114, 114, 114))
+    if h <= 0 or w <= 0:
+        return _to_tensor(Image.new("RGB", (size, size), (127, 127, 127)))
+    s = min(float(size) / w, float(size) / h)
+    nw, nh = max(1, min(size, round(w * s))), max(1, min(size, round(h * s)))
+    canvas = Image.new("RGB", (size, size), (127, 127, 127))
     canvas.paste(
         Image.fromarray(rgb).resize((nw, nh), Image.Resampling.BILINEAR),
-        ((224 - nw) // 2, (224 - nh) // 2),
+        ((size - nw) // 2, (size - nh) // 2),
     )
     return _to_tensor(canvas)
 
 
-def preprocess_vision_region(rgb: np.ndarray) -> np.ndarray:
+def preprocess_vision_region_crops(rgb: np.ndarray, size: int = 224) -> list[np.ndarray]:
+    """Preserve geometry for wide/tall banners via 2 clean overlapping crops."""
     h, w = rgb.shape[:2]
     if h <= 0 or w <= 0:
-        return preprocess_vision(rgb)
-    aspect, im = w / float(h), Image.fromarray(rgb)
-    if aspect >= 2.5 or aspect <= 0.40:
-        canvas = Image.new("RGB", (224, 224))
-        if aspect >= 2.5:
-            mid = max(1, int(w * 0.54))
-            canvas.paste(
-                im.crop((0, 0, mid, h)).resize((224, 112), Image.Resampling.BILINEAR), (0, 0)
-            )
-            canvas.paste(
-                im.crop((max(0, w - mid), 0, w, h)).resize((224, 112), Image.Resampling.BILINEAR),
-                (0, 112),
-            )
-        else:
-            mid = max(1, int(h * 0.54))
-            canvas.paste(
-                im.crop((0, 0, w, mid)).resize((112, 224), Image.Resampling.BILINEAR), (0, 0)
-            )
-            canvas.paste(
-                im.crop((0, max(0, h - mid), w, h)).resize((112, 224), Image.Resampling.BILINEAR),
-                (112, 0),
-            )
-        return _to_tensor(canvas)
-    return preprocess_vision(rgb)
+        return [preprocess_vision(rgb, size)]
+    aspect = w / float(h)
+    if aspect >= 2.8 and w >= 160:
+        span = max(1, int(w * 0.56))
+        return [
+            preprocess_vision(rgb[:, :span], size),
+            preprocess_vision(rgb[:, max(0, w - span) :], size),
+        ]
+    if aspect <= 0.36 and h >= 160:
+        span = max(1, int(h * 0.56))
+        return [
+            preprocess_vision(rgb[:span, :], size),
+            preprocess_vision(rgb[max(0, h - span) :, :], size),
+        ]
+    return [preprocess_vision(rgb, size)]
+
+
+def detect_qr_code(rgb: np.ndarray) -> bool:
+    """Fast (~2ms) QR presence check for short_video scam streams."""
+    if cv2 is None or rgb.size == 0:
+        return False
+    scaled = downscale_rgb(rgb, max_side=640)
+    gray = cv2.cvtColor(scaled, cv2.COLOR_RGB2GRAY)
+    try:
+        ok, points = cv2.QRCodeDetector().detect(gray)
+        return bool(ok and points is not None and len(points) > 0)
+    except cv2.error as exc:
+        logger.debug("QR detection skipped: %s", exc)
+        return False
 
 
 def _decode_fixture_text(val: str) -> str:
@@ -363,13 +385,19 @@ class InferenceRuntime:
         self._vis = ort.InferenceSession(
             str(root / "vision_scam.onnx"), sess_options=opts, providers=providers
         )
+        vis_shape = self._vis.get_inputs()[0].shape
+        self._vis_size = (
+            int(vis_shape[2])
+            if len(vis_shape) >= 4 and isinstance(vis_shape[2], int) and vis_shape[2] > 0
+            else 224
+        )
         self._txt = ort.InferenceSession(
             str(root / "text_scam.onnx"), sess_options=opts, providers=providers
         )
         self._tok = Tokenizer.from_file(str(root / "tokenizer.json"))
-        pad = self._tok.token_to_id("<pad>")
+        pad = self._tok.token_to_id("[PAD]")
         if pad is None:
-            pad = self._tok.token_to_id("[PAD]")
+            pad = self._tok.token_to_id("<pad>")
         if pad is None and isinstance(self._tok.padding, dict):
             pad = self._tok.padding.get("pad_id")
         self._pad_id = int(pad) if pad is not None else 0
@@ -379,7 +407,7 @@ class InferenceRuntime:
         dummy = np.full((64, 64, 3), 128, dtype=np.uint8)
         for _ in range(2):
             self.predict_vision(dummy)
-            self.predict_text_batch(["[SURFACE=unknown] [CURR] hello warmup [HIST] "])
+            self.predict_text_batch(["Hello warmup sample browser message"])
         self.ocr.warmup()
 
     def predict_vision_tensors(self, tensors: Sequence[np.ndarray]) -> np.ndarray:
@@ -389,12 +417,16 @@ class InferenceRuntime:
         return softmax(self._vis.run(["logits"], {"pixel_values": batch})[0])
 
     def predict_vision(self, rgb: np.ndarray) -> list[float]:
-        return [float(x) for x in self.predict_vision_tensors([preprocess_vision(rgb)])[0]]
+        row = self.predict_vision_tensors([preprocess_vision(rgb, self._vis_size)])[0]
+        return [float(x) for x in row]
 
     def predict_text_batch(self, texts: Sequence[str]) -> np.ndarray:
         if not texts:
             return np.zeros((0, 5), dtype=np.float32)
-        trunc = [(e.ids[:256], e.attention_mask[:256]) for e in self._tok.encode_batch(list(texts))]
+        # Keep body <= 224 tokens so GLiClass prefix (~72 tokens) + body stays fast and <= 512.
+        trunc = [
+            (e.ids[:224], e.attention_mask[:224]) for e in self._tok.encode_batch(list(texts))
+        ]
         seq_len = max(1, max(len(ids) for ids, _ in trunc))
         ids_arr = np.full((len(trunc), seq_len), self._pad_id, dtype=np.int64)
         mask_arr = np.zeros((len(trunc), seq_len), dtype=np.int64)
@@ -411,27 +443,68 @@ class InferenceRuntime:
     ) -> tuple[list[float], bool]:
         for b in blocks:
             b.scam_score, b.category = 0.0, CLASSES[0]
-        if not full_text.strip() and not history.strip():
+        clean_full = full_text.strip()
+        clean_hist = history.strip()
+        if not clean_full and not clean_hist:
             return [0.2] * 5, False
 
-        prompt = (
-            f"[SURFACE={surface or 'unknown'}] [CURR] {full_text[:1000]} [HIST] {history[:500]}"
-        )
+        # Feed natural text without synthetic bracket tags to match GLiClass training distribution.
+        # Keep page_text concise (~380 chars) to avoid long-seq attention drift.
+        if clean_full:
+            if surface in ("chat", "email") and clean_hist and len(clean_full) < 200:
+                page_text = f"{clean_full} {clean_hist[:200]}"[:420]
+            else:
+                page_text = clean_full[:380]
+        else:
+            page_text = clean_hist[:380]
+
         cands = [
             b
             for b in blocks
             if len(b.text) >= 16 and len(b.text.split()) >= 3 and b.confidence >= 0.55
         ][:24]
-        rows = self.predict_text_batch([prompt, *(b.text for b in cands)])
-        text_probs = [float(x) for x in rows[0]]
+
+        # Fast-exit on general webpages: score page text in 1 forward pass (~30-40ms CUDA).
+        # Skip scoring up to 24 benign DOM blocks unless page risk >= 0.45 or a block has cues.
+        if surface in ("webpage", "unknown") and len(cands) > 4:
+            page_probs = self.predict_text_batch([page_text])[0]
+            page_risk = float(1.0 - float(page_probs[0]))
+            cue_cands = [b for b in cands if _FAST_CUE_RE.search(b.text)]
+            if page_risk < 0.45 and not cue_cands:
+                return [float(x) for x in page_probs], True
+            score_cands = cands if page_risk >= 0.45 else cue_cands[:8]
+            cand_rows = self.predict_text_batch([b.text for b in score_cands])
+        else:
+            rows = self.predict_text_batch([page_text, *(b.text for b in cands)])
+            page_probs = rows[0].copy()
+            score_cands = cands
+            cand_rows = rows[1:]
+
+        text_probs = [float(x) for x in page_probs]
         best_risk = 1.0 - text_probs[0]
 
-        for b, row in zip(cands, rows[1:], strict=True):
+        high_blocks: list[tuple[float, np.ndarray]] = []
+        for b, row in zip(score_cands, cand_rows, strict=True):
             sc = float(max(0.0, min(1.0, 1.0 - float(row[0]))))
             b.scam_score = sc
             b.category = CLASSES[int(np.argmax(row[1:5])) + 1]
-            if len(b.text) >= 18 and sc >= 0.85 and sc > best_risk:
-                text_probs, best_risk = [float(x) for x in row], sc
+            if len(b.text) >= 18 and sc >= 0.84:
+                high_blocks.append((sc, row))
+
+        if high_blocks:
+            high_blocks.sort(key=lambda item: item[0], reverse=True)
+            top_sc, top_row = high_blocks[0]
+            if surface in ("chat", "email", "short_video"):
+                # In chats/emails/short videos, a single high-confidence scam message IS the threat.
+                if top_sc >= 0.88 and top_sc > best_risk:
+                    blended = top_row if top_sc >= 0.92 else (0.85 * top_row + 0.15 * page_probs)
+                    text_probs = [float(x) for x in blended]
+            else:
+                # On webpages require strong single-block evidence or 2+ corroborating blocks
+                # so one noisy snippet never hijacks a benign article.
+                if (top_sc >= 0.93 or len(high_blocks) >= 2) and top_sc > best_risk:
+                    blended = 0.72 * top_row + 0.28 * page_probs
+                    text_probs = [float(x) for x in blended]
         return text_probs, True
 
     def analyze_visual_regions(
@@ -452,16 +525,33 @@ class InferenceRuntime:
         if not valid:
             return self.predict_vision(rgb), None, [], 0.0
 
-        vis_rows = self.predict_vision_tensors(
-            [preprocess_vision(rgb), *(preprocess_vision_region(c) for _, c in valid)]
-        )
-        full_v_probs = [float(x) for x in vis_rows[0]]
+        tensors: list[np.ndarray] = [preprocess_vision(rgb, self._vis_size)]
+        slices: list[tuple[int, int]] = []
+        for _, crop in valid:
+            start = len(tensors)
+            tensors.extend(preprocess_vision_region_crops(crop, self._vis_size))
+            slices.append((start, len(tensors)))
+
+        vis_rows_all = self.predict_vision_tensors(tensors)
+        full_v_probs = [float(x) for x in vis_rows_all[0]]
+
+        reg_v_rows: list[np.ndarray] = []
+        for start, end in slices:
+            sub = vis_rows_all[start:end]
+            if len(sub) == 1:
+                reg_v_rows.append(sub[0])
+            else:
+                # Blend highest-risk crop with mean so half-banner cues register cleanly.
+                risks = 1.0 - sub[:, 0]
+                worst = sub[int(np.argmax(risks))]
+                mean = np.mean(sub, axis=0)
+                reg_v_rows.append((0.70 * worst + 0.30 * mean).astype(np.float32))
 
         ocr_order = sorted(
             range(len(valid)),
             key=lambda i: (
                 valid[i][0].kind in ("gif_ad", "iframe", "ad_slot"),
-                1.0 - float(vis_rows[i + 1][0]),
+                1.0 - float(reg_v_rows[i][0]),
             ),
             reverse=True,
         )
@@ -469,7 +559,7 @@ class InferenceRuntime:
             i
             for i in ocr_order
             if valid[i][0].kind in ("gif_ad", "iframe", "ad_slot")
-            or 1.0 - float(vis_rows[i + 1][0]) >= 0.25
+            or 1.0 - float(reg_v_rows[i][0]) >= 0.30
         }
         if len(ocr_targets) > 8:
             ocr_targets = set(list(i for i in ocr_order if i in ocr_targets)[:8])
@@ -498,30 +588,33 @@ class InferenceRuntime:
         best_ad_probs: list[float] | None = None
         best_ad_risk = 0.0
         for i, (reg, _) in enumerate(valid):
-            v_row = vis_rows[i + 1]
+            v_row = reg_v_rows[i]
             v_scam = float(max(0.0, min(1.0, 1.0 - float(v_row[0]))))
             crop_txt, t_row = crop_texts[i], txt_map.get(i)
             if t_row is not None:
                 t_scam = float(max(0.0, min(1.0, 1.0 - float(t_row[0]))))
-                fused = (
-                    t_row
-                    if t_scam >= 0.72
-                    else (0.20 * v_row + 0.80 * t_row)
-                    if t_scam < 0.25 and len(crop_txt) >= 16
-                    else (0.45 * v_row + 0.55 * t_row)
-                )
+                if t_scam >= 0.85:
+                    fused = t_row
+                elif t_scam >= 0.72:
+                    fused = 0.20 * v_row + 0.80 * t_row
+                elif t_scam < 0.22 and len(crop_txt) >= 12:
+                    # Benign readable ad text (e.g. store/news banner) overrides visual noise.
+                    fused = 0.15 * v_row + 0.85 * t_row
+                else:
+                    fused = 0.40 * v_row + 0.60 * t_row
                 fused_scam = float(max(0.0, min(1.0, 1.0 - float(fused[0]))))
             else:
                 fused = v_row
+                # Strict visual-only gates so normal photos/thumbnails stay unblurred.
                 min_vis = (
-                    0.65
+                    0.78
                     if reg.kind == "gif_ad"
-                    else (0.72 if reg.kind in ("iframe", "ad_slot") else 0.84)
+                    else (0.84 if reg.kind in ("iframe", "ad_slot") else 0.90)
                 )
-                fused_scam = v_scam if v_scam >= min_vis else v_scam * 0.55
+                fused_scam = v_scam if v_scam >= min_vis else v_scam * 0.45
 
             cat = CLASSES[int(np.argmax(fused[1:5])) + 1]
-            if fused_scam >= 0.72 and cat == "benign":
+            if fused_scam >= 0.78 and cat == "benign":
                 cat = "scam_ad"
             ad_blocks.append(
                 OcrBlock(
@@ -533,7 +626,7 @@ class InferenceRuntime:
                     region_id=reg.region_id,
                 )
             )
-            if fused_scam >= 0.75 and fused_scam > best_ad_risk:
+            if fused_scam >= 0.78 and fused_scam > best_ad_risk:
                 best_ad_risk, best_ad_probs = fused_scam, [float(x) for x in fused]
         return full_v_probs, best_ad_probs, ad_blocks, crop_ocr_ms
 
@@ -771,18 +864,26 @@ def create_app(
                     t_probs, has_ocr = await loop.run_in_executor(
                         pool, rt.score_text_and_blocks, surface, full_txt, hist, blocks
                     )
+                    if surface == "short_video" and (v_probs[4] >= 0.20 or t_probs[4] >= 0.25):
+                        if await loop.run_in_executor(pool, detect_qr_code, rgb):
+                            # QR presence corroborates crypto/giveaway cues on short_video streams.
+                            boosted = np.array(v_probs, dtype=np.float32)
+                            boosted[4] = min(0.95, boosted[4] + 0.22)
+                            boosted[0] = max(0.02, boosted[0] - 0.18)
+                            v_probs = [float(x) for x in (boosted / float(np.sum(boosted)))]
                     if ad_blocks:
                         blocks = [*blocks, *ad_blocks]
                         if best_ad_probs is not None:
                             ad_risk = 1.0 - best_ad_probs[0]
                             if ad_risk > 1.0 - v_probs[0]:
                                 v_probs = best_ad_probs
-                            if ad_risk > 1.0 - t_probs[0]:
+                            # Keep webpage t_probs clean so sidebar ads stay region-scoped.
+                            if surface == "ad" and ad_risk > 1.0 - t_probs[0]:
                                 t_probs, has_ocr = best_ad_probs, True
                             if ad_txts := [
                                 b.text
                                 for b in ad_blocks
-                                if b.scam_score >= 0.75 and not b.text.startswith("[AD_REGION:")
+                                if b.scam_score >= 0.78 and not b.text.startswith("[AD_REGION:")
                             ]:
                                 full_txt = " ".join([full_txt, *ad_txts]).strip()[:4000]
                     txt_ms, tot_ms = (

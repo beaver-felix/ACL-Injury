@@ -5,10 +5,20 @@
   window.__antiscamLoaded = true;
 
   const HOST_ID = "__antiscam_overlay_root__";
-  const THROTTLE_MS = 1000, MUTATION_DEBOUNCE_MS = 650, SCROLL_SETTLE_MS = 1200, SAFE_CACHE_TTL_MS = 15000;
+  const THROTTLE_MS = 1000, MUTATION_DEBOUNCE_MS = 650, SCROLL_SETTLE_MS = 1200, SAFE_CACHE_TTL_MS = 45000;
   const RE_RISKY_ACTION =
-    /(\botp\b|chuy[eể]n\s*kho[aả]n|kh[aẩ]n\s*c[aấ]p|m[aã]\s*(x[aá]c\s*nh[aậ]n|otp)|tr[uú]ng\s*th[uưở][oở]ng|qu[aà]\s*t[aặ]ng|t[aà]i\s*kho[aả]n\s*b[iị]\s*kh[oó]a|qu[eé]t\s*m[aã]\s*qr|verify\s*(your\s*)?(password|account|card)|account\s*(has\s*been\s*)?suspended|claim\s*(your\s*)?(free\s*)?(prize|iphone|reward|gift)|bitcoin\s*giveaway|2x\s*(btc|eth|crypto)|airdrop|urgent\s*(wire|transfer|payment)|overdue\s*invoice)/i;
-  const RE_SENSITIVE_INPUT = /(pass|otp|pin|code|card|cvv|iban|account|mật\s*khẩu|mã\s*xác\s*nhận)/i;
+    /(g[ửu]i\s*(ngay\s*)?m[aã]\s*otp|chuy[eể]n\s*kho[aả]n\s*(g[aấ]p|kh[aẩ]n\s*c[aấ]p|ngay)|t[aà]i\s*kho[aả]n\s*(c[uủ]a\s*b[aạ]n\s*)?(s[aắ]p\s*)?b[iị]\s*kh[oó]a|tr[uú]ng\s*th[uưở][oở]ng\s*(iphone|mi[eễ]n\s*ph[ií]|ti[eề]n)|n[oổ]\s*h[uũ]|t[aà]i\s*x[iỉ]u|nh[aà]\s*c[aá]i|vay\s*(nhanh|si[eê]u\s*t[oố]c)\s*.*(cccd|cmnd)|qu[eé]t\s*m[aã]\s*qr\s*(nh[aậ]n|g[aấ]p\s*[đd][oô]i|crypto|bitcoin|usdt)|verify\s*(your\s*)?(password|card|pin)\s*(now|immediately)|account\s*(has\s*been\s*|will\s*be\s*)?(permanently\s*)?(suspended|locked|disabled)|claim\s*(your\s*)?(free\s*)?(iphone|prize|reward|cash\s*prize)|bitcoin\s*giveaway|2x\s*(btc|eth|crypto|usdt)|urgent\s*(wire|transfer|deposit)|overdue\s*invoice|virus(es)?\s*detected)/i;
+  const RE_SENSITIVE_INPUT = /(pass|otp|pin|cvv|card[-_ ]?num|iban|mật\s*khẩu|mã\s*otp|số\s*thẻ)/i;
+  const TRUSTED_HOST_SUFFIXES = [
+    "google.com", "github.com", "stackoverflow.com", "wikipedia.org", "microsoft.com",
+    "apple.com", "paypal.com", "amazon.com", "netflix.com", "spotify.com", "facebook.com",
+    "youtube.com", "shopee.vn", "lazada.vn", "tiki.vn", "thegioididong.com", "fptshop.com.vn",
+    "vnexpress.net", "tuoitre.vn", "thanhnien.vn", "dantri.com.vn", "vietcombank.com.vn",
+    "techcombank.com.vn", "bidv.com.vn", "mbbank.com.vn", "acb.com.vn", "vpbank.com.vn",
+    "tpb.vn", "momo.vn", "zalopay.vn", "localhost", "127.0.0.1",
+  ];
+  const BRAND_HOST_RE = /(paypal|vietcombank|techcombank|bidv|mbbank|vpbank|momo|zalopay|vneid|icloud|microsoft|appleid|dhl|usps|vnpost)/i;
+  const PHISH_HOST_RE = /(verify|login|secure|unlock|suspend|account|xacminh|baomat|hoantien|trungthuong|nhanthuong|capnhat)/i;
   const AD_HINT_RE = /(^|[-_ ])(ads?|adsbygoogle|banner|sponsor|promo|popup|floating[-_]?ad|sticky[-_]?ad|bet|casino|nhacai|float|catfish)($|[-_ ])/i;
   const SKIP_TAGS = new Set("SCRIPT STYLE NOSCRIPT SVG TEMPLATE HEAD META LINK IFRAME CANVAS".split(" "));
   const INLINE_TAGS = new Set("SPAN B STRONG EM I U SMALL FONT MARK CODE ABBR TIME SUB SUP".split(" "));
@@ -27,12 +37,13 @@
   const CAT_LABELS = { social_engineering: "Scam Alert", scam_email: "Phishing Email", scam_ad: "Scam Ad", scam_video: "Scam Video" };
 
   let active = false, lastTriggerMs = 0, lastSig = "", lastRenderedUrl = location.href;
-  let lastSafeUrl = "", lastSafeAt = 0, lastPillScrollY = 0;
+  let lastSafeUrl = "", lastSafeAt = 0, lastPillScrollY = 0, lastVerdict = "safe";
   let scrollTimer = null, mutTimer = null, clearTimer = null, followUpTimer = null;
   let verifying = false, rafPending = false, visualSeq = 0, hasMoreUncensoredAds = false;
   let lastDomItems = [], lastVisualItems = [], activeBindings = [], shadowRoot = null, statusPillEl = null;
 
   const allowedEls = new WeakSet();
+  const dismissedKeys = new Set();
   const visualRegionMap = new Map(), blockedAdLinks = new Map(), blockedAdSrcs = new Map();
 
   const norm = (s) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -283,7 +294,8 @@
 
   function checkRouteChange() {
     if (location.href === lastRenderedUrl) return false;
-    lastRenderedUrl = location.href; lastSafeUrl = ""; lastSafeAt = 0;
+    lastRenderedUrl = location.href; lastSafeUrl = ""; lastSafeAt = 0; lastVerdict = "safe";
+    dismissedKeys.clear();
     clearAllBindings(); hideVerifyPill();
     return true;
   }
@@ -395,6 +407,7 @@
   }
 
   function releaseBinding(b) {
+    if (b.dismissKey) dismissedKeys.add(b.dismissKey);
     restoreEl(b, true);
     activeBindings = activeBindings.filter((x) => x !== b);
   }
@@ -498,6 +511,8 @@
   }
 
   function bindElementShield(targetEl, dir, meta = {}) {
+    const dismissKey = (targetEl && getMediaSrc(targetEl)) || (dir.ocr_text_anchor ? `anc:${norm(dir.ocr_text_anchor)}` : "");
+    if (dismissKey && dismissedKeys.has(dismissKey)) return false;
     if (targetEl && (allowedEls.has(targetEl) || isAlreadyBound(targetEl))) return false;
     const cls = dir.action === "overlay_warning" ? "overlay" : dir.action === "block_interaction" ? "shield" : "blur-card";
     const expl = dir.human_explanation || "Potentially malicious content blocked.";
@@ -516,7 +531,7 @@
 
     const dY = ((meta.captureScrollY || window.scrollY) - window.scrollY) / (window.innerHeight || 1);
     const rb = Array.isArray(dir.bbox) ? dir.bbox : [0.05, 0.05, 0.95, 0.95];
-    const binding = { el: targetEl, savedFilter: null, savedSelect: null, savedPtr: null, overlayEl: veil, fallbackBox: [rb[0], rb[1] + dY, rb[2], rb[3] + dY] };
+    const binding = { el: targetEl, savedFilter: null, savedSelect: null, savedPtr: null, overlayEl: veil, dismissKey, fallbackBox: [rb[0], rb[1] + dY, rb[2], rb[3] + dY] };
     if (targetEl) {
       targetEl.dataset.antiscamBlocked = dir.directive_id || "1";
       binding.savedFilter = targetEl.style.filter; binding.savedSelect = targetEl.style.userSelect; binding.savedPtr = targetEl.style.pointerEvents;
@@ -558,6 +573,7 @@
 
   function renderDirectives(payload, meta = {}) {
     if ((meta.captureUrl && meta.captureUrl !== location.href) || !payload) return;
+    lastVerdict = payload.verdict || "safe";
     if (payload.verdict === "safe" || !Array.isArray(payload.directives) || !payload.directives.length) {
       lastSafeUrl = location.href; lastSafeAt = Date.now();
       clearTransientBindings();
@@ -567,7 +583,7 @@
     let maxTTL = 0, renderedPill = false;
     for (const dir of payload.directives) {
       if (dir.action === "badge_warn") {
-        if (renderedPill || (dir.confidence || 0) < 0.70) continue;
+        if (renderedPill || (dir.confidence || 0) < 0.74) continue;
         renderedPill = true; lastPillScrollY = window.scrollY;
         maxTTL = Math.max(maxTTL, dir.ttl_ms || 6000);
         const binding = { el: null, savedFilter: null, savedSelect: null, savedPtr: null, overlayEl: null, fallbackBox: null };
@@ -581,7 +597,7 @@
       }
       const targetEl = findTargetElement(dir, meta.captureScrollY);
       if (targetEl && (allowedEls.has(targetEl) || isAlreadyBound(targetEl))) continue;
-      if (!targetEl && lastDomItems.length > 0 && dir.ocr_text_anchor) continue;
+      if (!targetEl && lastDomItems.length > 0 && dir.category !== "scam_video") continue;
       if (bindElementShield(targetEl, dir, meta)) {
         if (!targetEl) maxTTL = Math.max(maxTTL, dir.ttl_ms || 10000);
         else recordConfirmedScamAd(targetEl, dir);
@@ -604,18 +620,58 @@
 
   const isRecentlySafe = () => lastSafeUrl === location.href && Date.now() - lastSafeAt < SAFE_CACHE_TTL_MS;
 
+  function isTrustedHost(host) {
+    const h = (host || "").toLowerCase();
+    return Boolean(h) && TRUSTED_HOST_SUFFIXES.some((s) => h === s || h.endsWith("." + s));
+  }
+
+  function isSuspiciousPageHost() {
+    const h = location.hostname.toLowerCase();
+    if (!h || isTrustedHost(h)) return false;
+    if (h.includes("xn--")) return true;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h) && !/^(127\.|10\.|192\.168\.)/.test(h)) return true;
+    if (BRAND_HOST_RE.test(h)) return true;
+    return (h.match(/-/g) || []).length >= 2 && PHISH_HOST_RE.test(h);
+  }
+
+  function isFormActionExternal(form) {
+    const raw = form?.getAttribute?.("action");
+    if (!raw || raw.startsWith("#") || raw.startsWith("javascript:")) return false;
+    try {
+      const target = new URL(raw, location.href).hostname.toLowerCase();
+      const cur = location.hostname.toLowerCase();
+      return Boolean(target) && target !== cur && !target.endsWith("." + cur) && !cur.endsWith("." + target);
+    } catch (err) {
+      console.debug("form action parse skipped:", err);
+      return false;
+    }
+  }
+
   function isFormSensitive(form) {
     if (!form) return false;
-    if (form.querySelector('input[type="password"]')) return true;
-    for (const inp of form.querySelectorAll("input")) {
-      if (RE_SENSITIVE_INPUT.test(`${inp.name} ${inp.id} ${inp.placeholder} ${inp.autocomplete}`)) return true;
+    let hasSensitive = Boolean(form.querySelector('input[type="password"]'));
+    if (!hasSensitive) {
+      for (const inp of form.querySelectorAll("input")) {
+        if (RE_SENSITIVE_INPUT.test(`${inp.name} ${inp.id} ${inp.placeholder} ${inp.autocomplete}`)) {
+          hasSensitive = true;
+          break;
+        }
+      }
     }
-    return false;
+    if (!hasSensitive) return false;
+    // Never interrupt legitimate same-origin HTTPS logins on trusted/safe pages.
+    const host = location.hostname.toLowerCase();
+    const insecureHttp = location.protocol === "http:" && host !== "localhost" && host !== "127.0.0.1";
+    if (lastVerdict !== "safe" || insecureHttp || isFormActionExternal(form) || isSuspiciousPageHost()) {
+      return true;
+    }
+    return !isTrustedHost(host) && RE_RISKY_ACTION.test((form.textContent || "").slice(0, 500));
   }
 
   function isRiskyClickTarget(target) {
     const interactive = target.closest?.("a[href], button, [role='button'], input[type='submit']");
     if (!interactive || allowedEls.has(interactive)) return null;
+    if (isTrustedHost(location.hostname) && lastVerdict === "safe") return null;
     const card = promoteToCard(interactive);
     return RE_RISKY_ACTION.test((card?.textContent || interactive.textContent || "").slice(0, 400)) ? interactive : null;
   }

@@ -73,10 +73,14 @@ case "${1:-local}" in
     uv run --project "$INF_DIR" python "$INF_DIR/test_infer.py" --output-dir "$MODELS_DIR"
     ;;
   export-models)
-    uv run --no-project --python 3.12 \
+    ort_pkg="onnxruntime"
+    if command -v nvidia-smi >/dev/null 2>&1; then
+      ort_pkg="onnxruntime-gpu"
+    fi
+    PYTHONUNBUFFERED=1 uv run --no-project --python 3.12 \
       --extra-index-url https://download.pytorch.org/whl/cpu \
       --index-strategy unsafe-best-match \
-      --with torch --with transformers --with onnx --with sentencepiece --with protobuf --with pillow \
+      --with torch --with transformers --with gliclass --with onnx --with "$ort_pkg" --with sentencepiece --with protobuf --with pillow \
       python "$INF_DIR/export_models.py" --output-dir "$MODELS_DIR"
     ;;
   *)

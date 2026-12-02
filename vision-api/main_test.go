@@ -157,6 +157,35 @@ func TestPolicyFusionEMAHysteresisPIIAndBoxMerge(t *testing.T) {
 	if adDirs, _ := buildDirectives("malicious", "scam_ad", 0.92, adBlocks, "vi", "webpage"); len(adDirs) != 8 {
 		t.Fatalf("expected 8 distinct ad directives, got %d", len(adDirs))
 	}
+
+	// Domain priors: trusted first-party webpage dampens non-ad FP; brand-lookalike host boosts phishing.
+	trusted := applyDomainPrior(CategoryScores{Benign: 0.40, ScamEmail: 0.55, ScamAd: 0.05}, "webpage", "www.vietcombank.com.vn")
+	if 1.0-trusted.Benign >= 0.45 {
+		t.Fatalf("expected trusted host prior to suppress FP, got %+v", trusted)
+	}
+	phish := applyDomainPrior(CategoryScores{Benign: 0.50, ScamEmail: 0.45, SocialEngineering: 0.05}, "webpage", "vietcombank-verify-otp.xyz")
+	if 1.0-phish.Benign <= 0.65 {
+		t.Fatalf("expected suspicious brand-lookalike host to boost risk, got %+v", phish)
+	}
+
+	// Scoped ad region on benign webpage: emits targeted blur_region WITHOUT polluting page EMA/sessionVerdict.
+	v, sessV, act2, domCat, _, ema, sDirs, _ := evaluatePolicy(
+		SessionState{},
+		InferResponse{
+			VisionProbs: [5]float64{0.05, 0, 0, 0.95, 0},
+			TextProbs:   [5]float64{0.96, 0.01, 0.01, 0.01, 0.01},
+			HasOCRText:  true,
+			OCRFullText: "Chapter 112 read manga online",
+			OCRBlocks: []OCRBlock{
+				{Text: "Chapter 112 read manga online", BBox: [4]float64{0.1, 0.1, 0.7, 0.2}, ScamScore: 0.04, Category: "benign"},
+				{Text: "8XBET no hu tai xiu", BBox: [4]float64{0.75, 0.2, 0.95, 0.6}, ScamScore: 0.94, Category: "scam_ad", RegionID: "vr_ad1"},
+			},
+		},
+		FrameMetadata{SurfaceType: "webpage", Locale: "vi", TimestampMs: 1000},
+	)
+	if v != "malicious" || sessV != "safe" || act2 != "blur_region" || domCat != "scam_ad" || len(sDirs) != 1 || sDirs[0].RegionID != "vr_ad1" || 1.0-ema.Benign >= 0.20 {
+		t.Fatalf("expected EMA-clean scoped ad blur, got v=%s sessV=%s act=%s cat=%s ema=%+v dirs=%+v", v, sessV, act2, domCat, ema, sDirs)
+	}
 }
 
 func TestHTTPAnalyzeDedupAndErrorCodes(t *testing.T) {

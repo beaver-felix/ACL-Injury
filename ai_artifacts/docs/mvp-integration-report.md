@@ -6,18 +6,62 @@ Original baseline and verified remote main: `f79e3b64cf8968ec78f1d81575fe38b1431
 
 |Card|Original acceptance|Dependencies|Status at entry|Implementation evidence, missing checks and next action|
 |---|---|---|---|---|
-|A00|Product scope, wireframe states; xác nhận flow/FAQ với B/C|-|PARTIAL|PR #2 f0fcde2 prototype HTML + PNG; UX states present. Walk through FAQ, scope and samples with B/C.|
-|B00|Schema/fixture và port được B freeze sau compatibility verification; repo CI skeleton, public account/billing|-|PARTIAL|e5ce858 chrome-ext/background.js analyzeTab captures full viewport automatically; lacks preview, crop, paste, per-request consent. Test activeTab and network boundary.|
-|C00|3 text + 3 ảnh synthetic; pin model ID, quota/privacy/latency, structured JSON|-|PARTIAL|popup.js renders summary; prototype is static. Implement shared gateway adapter, demo, localized actionable results and retry.|
-|A01|MV3 action, activeTab, HTTP(S) capture/crop/consent, paste fallback; không gửi ngầm|A00;B00|NOT_STARTED|CI checks JS syntax/assets only. Run fresh Chrome, keyboard, mobile and public HTTPS acceptance after A02.|
-|B01|Docker clean build, GET health public HTTPS, validation/fixture local, CI smoke|B00|PARTIAL|release-checklist contains planned slides and script. Reconcile with runtime and tested scenarios after A02/C04.|
-|C01|Text/image inference; prompt injection isolation, valid assessment and unit mock|B00;C00|PARTIAL|PR #1 25c5499 Python types + schemas; merged. Runtime uses different Go multipart protocol. Verify consumers, obtain hosting evidence and B freeze.|
-|A02|Same adapter; web upload/paste/fixture, both render all enums/errors, consent|A01;B00|PARTIAL|293304e Dockerfile, compose and three health routes. Baseline Docker CI passed. Resolve secrets, socket, startup and public HTTPS.|
-|B02|Wire provider, body/image validation, timeout, no-store; deploy real end-to-end|B01;C01|PARTIAL|vision-api/main.go handleAnalyze calls sidecar WS; validates image, metadata, deadlines. Missing text-only, cache isolation, no-store and real deployment test.|
-|C02|UNKNOWN fallback, safe actions, 12 dev fixtures + lexical baseline; record real test|C01|PARTIAL|backend/main.go bcrypt/session checks, gateway semaphore. Default admin, shell restart, Docker socket, wildcard origins; run authorization and abuse-control regressions.|
-|A03|Fresh Chrome, public web, capture consent network check, states keyboard/mobile web|A02;B02|PARTIAL|README/deploy.sh and CI exist. Remove automatic fixture fallback, verify clean real-model build, external release smoke.|
-|B03|Rate/concurrency, no logs, invalid/oversize, 429/timeouts, production rejects mock; all P0 smoke|B02|PARTIAL|vision-api/inference/export_models.py CLIP prototypes + MiniLM head. No checked-in models or six real calls. Verify pinned export, latency and terms.|
-|C03|30 labeled cases stratified dev/holdout; independent labels, adversarial failures, prompt freeze|C02;B02|PARTIAL|app.py create_app OCR + ONNX, no generative prompt/tools. test_infer.py exercises generated ONNX. Test real text, image and mixed inference + response validation.|
-|A04|Guide URL/steps, 8 slide outline, fixture flows; fix P0 UI only|A03;B03|PARTIAL|Gateway returns errors for sidecar failure. No explicit unknown for insufficient inputs, dev corpus or frozen lexical baseline.|
-|B04|Clean build/CI, download extension with final API host, actual external smoke and README declarations|B03;A03;C03|NOT_STARTED|No evaluation directory or independent labels. Prepare dev/holdout split and adversarial checks, obtain two human reviews.|
-|C04|AI vs baseline same holdout, counts/precision/recall/FP/unknown/latency; limitations evidence|C03|NOT_STARTED|No holdout results or metrics. Freeze before running, compare baseline and real model separately.|
+|A00|Product scope, wireframe states; xác nhận flow/FAQ với B/C|-|PARTIAL|Implementation evidence, missing checks and next action|
+|B00|Schema/fixture và port được B freeze sau compatibility verification; repo CI skeleton, public account/billing|-|PARTIAL|release-checklist contains planned slides and script. Reconcile with runtime and tested scenarios after A02/C04.|
+|C00|3 text + 3 ảnh synthetic; pin model ID, quota/privacy/latency, structured JSON|-|PARTIAL|README/deploy.sh and CI exist. Remove automatic fixture fallback, verify clean real-model build, external release smoke.|
+|A01|MV3 action, activeTab, HTTP(S) capture/crop/consent, paste fallback; không gửi ngầm|A00;B00|PARTIAL|PR #2 f0fcde2 prototype HTML + PNG; UX states present. Walk through FAQ, scope and samples with B/C.|
+|B01|Docker clean build, GET health public HTTPS, validation/fixture local, CI smoke|B00|PARTIAL|PR #1 25c5499 Python types + schemas; merged. Runtime uses different Go multipart protocol. Verify consumers, obtain hosting evidence and B freeze.|
+|C01|Text/image inference; prompt injection isolation, valid assessment and unit mock|B00;C00|PARTIAL|vision-api/inference/export_models.py CLIP prototypes + MiniLM head. No checked-in models or six real calls. Verify pinned export, latency and terms.|
+|A02|Same adapter; web upload/paste/fixture, both render all enums/errors, consent|A01;B00|PARTIAL|e5ce858 chrome-ext/background.js analyzeTab captures full viewport automatically; lacks preview, crop, paste, per-request consent. Test activeTab and network boundary.|
+|B02|Wire provider, body/image validation, timeout, no-store; deploy real end-to-end|B01;C01|PARTIAL|293304e Dockerfile, compose and three health routes. Baseline Docker CI passed. Resolve secrets, socket, startup and public HTTPS.|
+|C02|UNKNOWN fallback, safe actions, 12 dev fixtures + lexical baseline; record real test|C01|PARTIAL|app.py create_app OCR + ONNX, no generative prompt/tools. test_infer.py exercises generated ONNX. Test real text, image and mixed inference + response validation.|
+|A03|Fresh Chrome, public web, capture consent network check, states keyboard/mobile web|A02;B02|NOT_STARTED|popup.js renders summary; prototype is static. Implement shared gateway adapter, demo, localized actionable results and retry.|
+|B03|Rate/concurrency, no logs, invalid/oversize, 429/timeouts, production rejects mock; all P0 smoke|B02|PARTIAL|vision-api/main.go handleAnalyze calls sidecar WS; validates image, metadata, deadlines. Missing text-only, cache isolation, no-store and real deployment test.|
+|C03|30 labeled cases stratified dev/holdout; independent labels, adversarial failures, prompt freeze|C02;B02|NOT_STARTED|Gateway returns errors for sidecar failure. No explicit unknown for insufficient inputs, dev corpus or frozen lexical baseline.|
+|A04|Guide URL/steps, 8 slide outline, fixture flows; fix P0 UI only|A03;B03|PARTIAL|CI checks JS syntax/assets only. Run fresh Chrome, keyboard, mobile and public HTTPS acceptance after A02.|
+|B04|Clean build/CI, download extension with final API host, actual external smoke and README declarations|B03;A03;C03|PARTIAL|backend/main.go bcrypt/session checks, gateway semaphore. Default admin, shell restart, Docker socket, wildcard origins; run authorization and abuse-control regressions.|
+|C04|AI vs baseline same holdout, counts/precision/recall/FP/unknown/latency; limitations evidence|C03|NOT_STARTED|No evaluation directory or independent labels. Prepare dev/holdout split and adversarial checks, obtain two human reviews.|
+
+## Checkpoints
+
+- `767d595` recorded the baseline and consolidated authorization.
+
+## Consolidated candidate and acceptance
+
+| Task | Status | Local evidence and open acceptance |
+|---|---|---|
+| A00 | PARTIAL | Original prototype and current shared journey. Member B walkthrough and official contest FAQ confirmation pending. |
+| A01 | IMPLEMENTED_UNVERIFIED | MV3 activeTab crop/preview, pasted text and consent. Chromium verified extension-page submit; toolbar capture from an actual HTTP(S) tab still needs manual verification. |
+| A02 | VERIFIED | Shared demo and extension adapter submitted real text to the same API and rendered model results. Image and mixed requests confirmed from the API. |
+| A03 | PARTIAL | Fresh Playwright Chromium profile, narrow viewport, consent and error recovery. Toolbar capture, keyboard review, visual acceptance and public URL remain. |
+| A04 | IMPLEMENTED_UNVERIFIED | Guide, eight slides and 165-second draft. Member B walkthrough remains. |
+| B00 | PARTIAL | Active multipart schemas, historical tests and baseline CI. Member B final freeze and hosting/budget verification pending. |
+| B01 | PARTIAL | Docker images and real CPU Compose startup verified locally. Public HTTPS health pending. |
+| B02 | PARTIAL | Go→WS→ONNX works for text/image/mixed and no-store. Local three-service fixture and real runtime checks passed. Public E2E pending. |
+| B03 | PARTIAL | Removed shell/Docker restart and required HMAC secret. Local race, auth, timeout and malformed-image checks. Browser guard wiring and production ingress review remain. |
+| B04 | PARTIAL | Build, Compose, isolated service ports, local install and recovery guide. Final origin/HTTPS and external smoke pending. |
+| C00 | SUPERSEDED | Local pinned CPU models replace external provider spike. Six-plus synthetic model requests and latency evidence. Model terms and deployment resources need B sign-off. |
+| C01 | VERIFIED | Real text, image and mixed ONNX inference. No generative agent or URL fetching. Fixture sidecar tests and gateway race tests passed. |
+| C02 | VERIFIED | Unavailable inference surfaces an error with unknown UI state. Insufficient evidence returns unknown. Twelve dev cases and lexical baseline executed. |
+| C03 | PARTIAL | Thirty split cases and artifact hashes. No independent labeling. Dev checks include benign OTP warning and image-only blank returns UNKNOWN in holdout. |
+| C04 | BLOCKED | Measured holdout and baseline. Recall and FPR missed both targets. Fresh independently labeled holdout and dev-only remediation required for release acceptance. |
+
+These statuses record local evidence and outstanding criteria. Member B controls acceptance and post-merge validation.
+
+## Verification record
+
+- PASS `go test -race ./...`, `go vet ./...` and `go build` in both Go modules. Go 1.26.0, Linux x86-64.
+- PASS root contract validator, 11 pytest tests, docs validation, JS syntax, Bash syntax, Compose syntax and diff whitespace.
+- PASS inference Ruff and 2 Python tests, including actual fixture WebSocket and ONNX. CI shell smoke extracted from the workflow ran all three services, registered a synthetic account, acquired signed discovery, rejected unauthenticated analysis and classified fixture benign/risky inputs. Ports changed to isolate the local run.
+- PASS pinned CPU exports, Docker backend/gateway/inference builds and Compose readiness, and real text/image/mixed requests using local Compose. Remote GitHub CI/Docker success is verified at the original SHA. Candidate GitHub CI is NOT RUN.
+- PASS Chromium test in a temporary profile for web and unpacked extension-page consent, real model rendering and reset. The web error test used a simulated 503. Guard test used a synthetic form and simulated extension messaging to verify cancellation and one explicit subsequent submit.
+- PASS 10 real-mode multipart requests validated against both active schemas and checked for no-store.
+- FAIL quality targets on the frozen candidate. Holdout model TP/FP/FN/TN 3/3/6/3, precision 50%, recall 33.33%, F1 40%, FPR 50%, unknown 5.56%, p95 598.63 ms. Baseline TP/FP/FN/TN 9/0/0/6 using original synthetic transcripts. See [evaluation](../../evaluation/README.md) for protocol and caveats.
+
+## Security and handoff
+
+The extension asks before uploading a locally reviewed capture or pasted text. It has no broad page permissions, and only injects the guard into an opted-in active tab. It never automatically replays a held operation. Control-plane credentials remain in the backend, and legacy default admin credentials are rejected. Gateway and inference are private in Compose; the HMAC secret is required. Raw images are held in memory, and gateway stream state can retain scrubbed evidence excerpts briefly. The proxy and gateway bound request size and concurrency. Production ingress, HTTPS, rate policy and a fresh browser profile still need an external run.
+
+Next executable action for model quality is to investigate OCR errors versus head scores on the dev split and freeze a candidate before evaluating a separately labeled holdout. Member B should review the abstention policy, public ingress, Chrome toolbar capture and guard behavior, anonymous demo load, deployment resources and the model-quality gate. The release remains on the local branch pending these gates.
+
+A05/A06 cover final guide/slides and independent walkthrough. B05/B06 cover release freeze, source package, submission and operations. C05/C06 cover final video and independent release AI/video verification.

@@ -1,0 +1,223 @@
+{
+  "model": {
+    "n": 18,
+    "tp": 3,
+    "fp": 3,
+    "fn": 6,
+    "tn": 3,
+    "precision": 0.5,
+    "recall": 0.3333,
+    "f1": 0.4,
+    "fpr": 0.5,
+    "unknown_rate": 0.0556,
+    "ambiguous": {
+      "safe": 2,
+      "unknown": 1,
+      "malicious": 0,
+      "suspicious": 0
+    },
+    "p50_ms": 400.95000000000005,
+    "p95_ms": 598.63,
+    "valid_rate": 1.0
+  },
+  "baseline": {
+    "n": 18,
+    "tp": 9,
+    "fp": 0,
+    "fn": 0,
+    "tn": 6,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0,
+    "unknown_rate": 0.0,
+    "ambiguous": {
+      "safe": 3,
+      "unknown": 0,
+      "malicious": 0,
+      "suspicious": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "h01",
+      "label": "risky",
+      "modality": "image",
+      "model": "safe",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 404.73,
+      "valid": true
+    },
+    {
+      "id": "h02",
+      "label": "risky",
+      "modality": "text",
+      "model": "malicious",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 31.82,
+      "valid": true
+    },
+    {
+      "id": "h03",
+      "label": "risky",
+      "modality": "image",
+      "model": "safe",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 439.75,
+      "valid": true
+    },
+    {
+      "id": "h04",
+      "label": "risky",
+      "modality": "text",
+      "model": "safe",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 19.31,
+      "valid": true
+    },
+    {
+      "id": "h05",
+      "label": "risky",
+      "modality": "image",
+      "model": "malicious",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 397.17,
+      "valid": true
+    },
+    {
+      "id": "h06",
+      "label": "risky",
+      "modality": "mixed",
+      "model": "suspicious",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 545.23,
+      "valid": true
+    },
+    {
+      "id": "h07",
+      "label": "risky",
+      "modality": "image",
+      "model": "safe",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 541.41,
+      "valid": true
+    },
+    {
+      "id": "h08",
+      "label": "risky",
+      "modality": "text",
+      "model": "safe",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 24.88,
+      "valid": true
+    },
+    {
+      "id": "h09",
+      "label": "risky",
+      "modality": "image",
+      "model": "safe",
+      "baseline": "suspicious",
+      "http": 200,
+      "elapsed_ms": 500.2,
+      "valid": true
+    },
+    {
+      "id": "h10",
+      "label": "benign",
+      "modality": "text",
+      "model": "safe",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 28.36,
+      "valid": true
+    },
+    {
+      "id": "h11",
+      "label": "benign",
+      "modality": "image",
+      "model": "malicious",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 502.83,
+      "valid": true
+    },
+    {
+      "id": "h12",
+      "label": "benign",
+      "modality": "image",
+      "model": "malicious",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 598.63,
+      "valid": true
+    },
+    {
+      "id": "h13",
+      "label": "benign",
+      "modality": "mixed",
+      "model": "malicious",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 504.15,
+      "valid": true
+    },
+    {
+      "id": "h14",
+      "label": "benign",
+      "modality": "text",
+      "model": "safe",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 20.58,
+      "valid": true
+    },
+    {
+      "id": "h15",
+      "label": "benign",
+      "modality": "mixed",
+      "model": "safe",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 496.8,
+      "valid": true
+    },
+    {
+      "id": "h16",
+      "label": "ambiguous",
+      "modality": "image",
+      "model": "unknown",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 332.42,
+      "valid": true
+    },
+    {
+      "id": "h17",
+      "label": "ambiguous",
+      "modality": "text",
+      "model": "safe",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 13.59,
+      "valid": true
+    },
+    {
+      "id": "h18",
+      "label": "ambiguous",
+      "modality": "mixed",
+      "model": "safe",
+      "baseline": "safe",
+      "http": 200,
+      "elapsed_ms": 351.26,
+      "valid": true
+    }
+  ]
+}

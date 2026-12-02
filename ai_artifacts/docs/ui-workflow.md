@@ -1,4 +1,10 @@
-# UI, component & workflow contract
+# Runtime UI workflow
+
+The shared web and MV3 form accepts pasted text and image files. The MV3 popup adds active-tab screenshot capture and a tab-scoped verification gate. Review and crop are local. Consent resets when input changes. Submitting shows progress, textual evidence, suggested action, and model/fixture status. Users can retry or clear values. With the gate opt-in, the extension can send a reviewed action label only after a fresh confirmation. Continuing requires a new user action.
+
+## Historical proposal
+
+## UI, component & workflow contract
 Owner A • Vietnamese-first • proposed
 
 ## Canonical screens

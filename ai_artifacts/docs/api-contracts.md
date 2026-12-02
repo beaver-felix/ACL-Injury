@@ -1,4 +1,15 @@
-# API contracts v1
+# Runtime API contract
+
+`GET /healthz` returns service health. The gateway returns 503 until its inference socket is connected. The browser uses the control plane's same-origin `POST /v1/analyze` with a multipart body. The control plane signs an ephemeral HMAC bearer for the gateway. Registered API clients can still obtain their bearer through `GET /v1/gateway` using a valid control-plane session.
+
+- Required `metadata` JSON follows [the metadata schema](../contracts/analyze-metadata.schema.json). `image` accepts PNG, JPEG or WebP up to 2 MiB. At least one usable text block or image is required. Text-only uses text blocks, image-only uses OCR and vision, and mixed analysis includes user-supplied text.
+- A 200 response follows [the result schema](../contracts/analyze-response.schema.json). The wire codes safe, suspicious, malicious and unknown display as low, medium, high and insufficient evidence. The score is a heuristic. HIGH and MEDIUM require a grounded excerpt. The UI recommends independent confirmation even for LOW.
+- Errors use appropriate HTTP statuses. Gateway validation returns 400/413/415/422, authentication 401, overload 503 and timeout 504. The control-plane limit returns 429. Clients show an unavailable result and permit retry. Responses use no-store.
+- The sidecar accepts bounded binary WebSocket frames containing a length-prefixed JSON header and optional image bytes. ONNX and fixture modes are explicit. Production starts only with a configured HMAC secret and the pretrained bundle.
+
+## Historical proposal
+
+## API contracts v1
 PROPOSED until B freezes after compatibility verification across affected A/B/C producer/consumer paths. Owner and final decision: B; A/C supply lane compatibility evidence. Machine-readable response/error schema in `../contracts/`; change only through a B-authorized shared contract PR. UTF-8 JSON, HTTP(S), no authentication for bounded demo.
 
 ## GET /healthz

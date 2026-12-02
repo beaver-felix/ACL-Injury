@@ -222,7 +222,9 @@ func TestHTTPAnalyzeDedupAndErrorCodes(t *testing.T) {
 		{"422", frame, `{"session_id":"x"}`, nil, 422},
 		{"415", []byte("not-image"), string(m1), nil, 415},
 		{"413", bytes.Repeat([]byte{0xFF}, 5000), string(m1), nil, 413},
-		{"503", makePNG(t, 64, 64, 20), string(m1), func(context.Context, []byte, string, string) (InferResponse, error) { return InferResponse{}, errSidecarDown }, 503},
+		{"503", makePNG(t, 64, 64, 20), string(m1), func(context.Context, []byte, string, string) (InferResponse, error) {
+			return InferResponse{}, errSidecarDown
+		}, 503},
 		{"504", makePNG(t, 64, 64, 40), string(m1), func(ctx context.Context, _ []byte, _, _ string) (InferResponse, error) {
 			<-ctx.Done()
 			return InferResponse{}, ctx.Err()
@@ -269,7 +271,7 @@ func TestSidecarWSMultiplexAndReconnect(t *testing.T) {
 				if h.SurfaceType == "email" {
 					time.Sleep(15 * time.Millisecond)
 				}
-				b, _ := json.Marshal(wsReply{ID: h.ID, OK: true, VisionProbs: [5]float64{1}, TextProbs: [5]float64{1}, HasOCRText: true, OCRFullText: "ok-" + h.SurfaceType})
+				b, _ := json.Marshal(wsReply{Mode: "fixture", ID: h.ID, OK: true, VisionProbs: [5]float64{1}, TextProbs: [5]float64{1}, HasOCRText: true, OCRFullText: "ok-" + h.SurfaceType})
 				mu.Lock()
 				_ = c.WriteMessage(websocket.BinaryMessage, b)
 				mu.Unlock()

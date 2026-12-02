@@ -207,7 +207,7 @@ jobs:
 
           const popupPath = path.join(
             root,
-            manifest.side_panel?.default_path || "popup.html",
+            manifest.action?.default_popup || manifest.side_panel?.default_path || "popup.html",
           );
           const html = fs.readFileSync(popupPath, "utf8");
           for (const match of html.matchAll(/<script[^>]+src="([^"]+)"/g)) {
@@ -301,7 +301,7 @@ jobs:
           (cd vision-api && CGO_ENABLED=0 GOOS=linux go build -o "$TMPDIR/gateway" .)
           (cd backend && CGO_ENABLED=1 GOOS=linux go build -o "$TMPDIR/backend" .)
 
-          MODELS_DIR="$MODELS_DIR" DEVICE=cpu OCR_BACKEND=fixture PORT=18090 \
+          MODELS_DIR="$MODELS_DIR" DEVICE=cpu APP_ENV=test OCR_BACKEND=fixture PORT=18090 \
             uv run --project vision-api/inference --locked python -m uvicorn \
               --app-dir vision-api/inference app:app --host 127.0.0.1 --port 18090 \
               >"$TMPDIR/inference.log" 2>&1 &
@@ -314,7 +314,7 @@ jobs:
           curl -fsS http://127.0.0.1:18090/healthz >/dev/null
 
           PORT=18080 SIDECAR_WS_URL=ws://127.0.0.1:18090/ws/infer \
-            GATEWAY_SECRET=ci-smoke-synthetic-secret \
+            GATEWAY_SECRET=ci-smoke-synthetic-secret-for-tests \
             "$TMPDIR/gateway" >"$TMPDIR/gateway.log" 2>&1 &
           PIDS+=($!)
 
@@ -326,7 +326,7 @@ jobs:
 
           PORT=18081 USERS_DB_PATH="$TMPDIR/users.duckdb" \
             GATEWAYS_DB_PATH="$TMPDIR/gateways.duckdb" \
-            GATEWAY_SECRET=ci-smoke-synthetic-secret \
+            GATEWAY_SECRET=ci-smoke-synthetic-secret-for-tests \
             LOCAL_GATEWAY_URL=http://127.0.0.1:18080 \
             HEALTH_INTERVAL_SEC=1 \
             "$TMPDIR/backend" >"$TMPDIR/backend.log" 2>&1 &
@@ -401,7 +401,7 @@ jobs:
               )
               assert r_benign.status_code == 200, r_benign.text
               b_body = r_benign.json()
-              assert b_body["verdict"] == "safe", b_body
+              assert b_body["mode"] == "fixture" and b_body["verdict"] == "safe", b_body
 
               scam_png = make_png((128, 128, 128), "Chuyển khoản khẩn cấp mã OTP")
               scam_meta = orjson.dumps(

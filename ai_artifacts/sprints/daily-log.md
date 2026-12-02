@@ -25,3 +25,7 @@ Not Scrum sprints: keep flow and WIP; daily checkpoints are integration reviews.
 - Gate verdict: accepted / partial / rejected (reason):
 - Next day ready cards, risk, handoff:
 - Decisions (only if changed, link contract PR):
+
+### 2026-12-02 — consolidated A00–A04, B00–B04 and C00–C04
+
+The branch reconciled multipart analysis and added shared MV3/web review, runtime hardening, CPU export and local evaluation. Compose and local real inference passed. Recall and FPR gates failed on the synthetic holdout. Browser manual acceptance, independent labels, public hosting and Member B release decision remain open. See [integration report](../docs/mvp-integration-report.md).

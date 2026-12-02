@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScamLens metadata multipart part",
+  "type": "object",
+  "required": ["session_id", "tab_id", "frame_seq", "timestamp_ms"],
+  "properties": {
+    "session_id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{8,64}$"},
+    "tab_id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$"},
+    "frame_seq": {"type": "integer", "minimum": 0},
+    "timestamp_ms": {"type": "integer", "minimum": 1},
+    "locale": {"enum": ["vi", "en"]},
+    "surface_type": {"enum": ["chat", "email", "ad", "short_video", "webpage", "unknown"]},
+    "dom_blocks": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "required": ["text", "bbox"],
+        "properties": {
+          "text": {"type": "string", "maxLength": 300},
+          "bbox": {"$ref": "#/$defs/bbox"}
+        }
+      }
+    },
+    "visual_regions": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "required": ["bbox"],
+        "properties": {"bbox": {"$ref": "#/$defs/bbox"}, "id": {"type": "string"}, "kind": {"type": "string"}, "hint": {"type": "string"}}
+      }
+    }
+  },
+  "$defs": {
+    "bbox": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 1}}
+  }
+}

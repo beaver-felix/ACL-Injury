@@ -555,7 +555,7 @@ def parse_frame(data: bytes) -> tuple[str, str, str, list[Any], list[Any], bytes
     if not isinstance(hdr, dict):
         raise ValueError("malformed frame: header must be object")
     img = data[4 + hlen :]
-    if not img:
+    if not img and not hdr.get("dom_blocks"):
         raise ValueError("invalid image payload: empty")
     return (
         str(hdr.get("id", "")),
@@ -639,6 +639,11 @@ def create_app(
         )
         dev = device if device is not None else os.environ.get("DEVICE", "auto")
         ocr = ocr_backend if ocr_backend is not None else os.environ.get("OCR_BACKEND", "rapidocr")
+        if ocr == "fixture":
+            if os.environ.get("APP_ENV") != "test" and ocr_backend is None:
+                raise ValueError("fixture inference requires APP_ENV=test")
+        elif not (Path(mdir) / "pretrained.complete").is_file():
+            raise ValueError("export pretrained models before startup")
         rt = InferenceRuntime(mdir, device=dev, ocr_backend=ocr)
         rt.warmup()
         pool = ThreadPoolExecutor(
@@ -665,6 +670,7 @@ def create_app(
                 {
                     "status": "ok" if ok else "starting",
                     "models_ready": ok,
+                    "mode": rt.ocr.backend if rt else "unavailable",
                     "device": rt.device if rt else "cpu",
                 }
             ),
@@ -708,6 +714,20 @@ def create_app(
             try:
                 async with sem:
                     loop = asyncio.get_running_loop()
+                    if not img_bytes:
+                        blocks, text = parse_dom_blocks(raw_dom)
+                        if not text:
+                            raise ValueError("empty text input")
+                        probs, usable = await loop.run_in_executor(
+                            pool, rt.score_text_and_blocks, surface, text, "", blocks
+                        )
+                        await send_reply({
+                            "id": req_id, "ok": True,
+                            "mode": "fixture" if rt.ocr.backend == "fixture" else "model",
+                            "vision_probs": probs, "text_probs": probs, "has_ocr_text": usable,
+                            "ocr_full_text": text, "ocr_blocks": [b.to_dict() for b in blocks],
+                        })
+                        return
                     try:
                         rgb, ftxt = await loop.run_in_executor(pool, decode_ram, img_bytes)
                     except ValueError as exc:
@@ -718,7 +738,7 @@ def create_app(
 
                     dom_blocks, dom_full_txt = parse_dom_blocks(raw_dom)
                     vis_regions = parse_visual_regions(raw_vis)
-                    fast_path = (len(dom_full_txt) >= 16 or bool(vis_regions)) and surface not in (
+                    fast_path = bool(vis_regions) and surface not in (
                         "short_video",
                         "ad",
                     )
@@ -767,6 +787,10 @@ def create_app(
                             loop.run_in_executor(pool, run_ocr), loop.run_in_executor(pool, run_vis)
                         )
 
+                    if not fast_path and dom_blocks:
+                        blocks = [*dom_blocks, *blocks]
+                        full_txt = " ".join([dom_full_txt, full_txt]).strip()[:4000]
+
                     ts = time.perf_counter()
                     t_probs, has_ocr = await loop.run_in_executor(
                         pool, rt.score_text_and_blocks, surface, full_txt, hist, blocks
@@ -794,6 +818,7 @@ def create_app(
                     {
                         "id": req_id,
                         "ok": True,
+                        "mode": "fixture" if rt.ocr.backend == "fixture" else "model",
                         "vision_probs": v_probs,
                         "text_probs": t_probs,
                         "has_ocr_text": has_ocr,
@@ -820,6 +845,8 @@ def create_app(
                 if msg.get("type") == "websocket.disconnect":
                     break
                 raw = msg.get("bytes")
+                if len(tasks) >= max_concurrent:
+                    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 task = asyncio.create_task(
                     handle_frame(raw)
                     if raw is not None

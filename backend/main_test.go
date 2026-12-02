@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
+
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -106,8 +106,10 @@ func TestMonitorHealthLoadRestartAndSuperuserAlert(t *testing.T) {
 	}))
 	defer fakeHook.Close()
 
-	marker := filepath.Join(t.TempDir(), "restarted.flag")
-	if _, err := st.AddGateway("local", fakeGW.URL, "command", "touch "+marker); err != nil {
+	if _, err := st.AddGateway("unsafe", fakeGW.URL, "command", "disabled"); err == nil {
+		t.Fatal("remote restart accepted")
+	}
+	if _, err := st.AddGateway("local", fakeGW.URL, "none", ""); err != nil {
 		t.Fatalf("add gateway: %v", err)
 	}
 
@@ -122,9 +124,6 @@ func TestMonitorHealthLoadRestartAndSuperuserAlert(t *testing.T) {
 	mon.CheckOnce(context.Background())
 	mon.CheckOnce(context.Background())
 
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("expected restart marker: %v", err)
-	}
 	if webhookHits.Load() != 1 {
 		t.Fatalf("expected 1 webhook hit, got %d", webhookHits.Load())
 	}

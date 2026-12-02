@@ -1,4 +1,10 @@
-# AI core contract
+# Runtime AI contract
+
+RapidOCR extracts text from images. MiniLM embeddings feed a five-category linear head trained by the exporter on repository examples. CLIP compares image embeddings against category prototypes. The gateway combines the scores with heuristic weights and requires observed text evidence to emit a warning. Text-only bypasses image decoding and OCR. The sidecar has no generative prompt, tools or URL fetching. The export pins the upstream weights in source. See [evaluation](../../evaluation/README.md) for the observed behavior and limits.
+
+## Historical proposal
+
+## AI core contract
 Owner C • proposed v1 • no training required
 
 ## Engine port

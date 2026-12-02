@@ -46,7 +46,9 @@ def main() -> None:
     response_validator = validator("response.schema.json")
     error_validator = validator("error.schema.json")
     assessment_validator = validator("model-assessment.schema.json")
-    print("PASS schemas: 4 Draft 2020-12 schemas are valid")
+    validator("analyze-metadata.schema.json")
+    validator("analyze-response.schema.json")
+    print("PASS schemas: 6 Draft 2020-12 schemas are valid")
 
     request = load_json("example-request.json")
     response = load_json("example-response.json")
@@ -151,7 +153,7 @@ def main() -> None:
     invalid_error["error"]["request_id"] = "not-a-uuid"
     expect_invalid(error_validator, invalid_error, "request_id format")
 
-    print("PASS summary: 4 schemas, 5 valid payload views, runtime compatibility, 14 negatives")
+    print("PASS summary: 6 schemas, 5 valid payload views, runtime compatibility, 14 negatives")
 
 
 if __name__ == "__main__":

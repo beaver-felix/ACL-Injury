@@ -17,3 +17,7 @@ Observed 27/11/2026 ICT on local Arch Linux workspace. This is readiness evidenc
 | Alternative deployment | UNAPPROVED | Architecture permits an explicitly approved TLS-capable Docker platform if Cloud Run fails | Team approves only after Cloud Run blocker is evidenced |
 
 No cloud resource, billing setting, secret, provider call, GitHub setting or deployment was created during B00 local work.
+
+## 02/12 consolidated candidate
+
+Go 1.26 and Python 3.12 ran locally. The three images built and Compose ran all services on CPU. The sidecar and gateway were private to the Compose network. The control plane was bound to loopback. The two model revisions and checksums are in the exporter and evaluation freeze. Public ingress, host ownership, resource budget, approved TLS origin and availability through submission remain unverified.

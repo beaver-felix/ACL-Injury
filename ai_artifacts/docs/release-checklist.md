@@ -41,3 +41,11 @@ README source required: exact local run/build/Docker commands, production URL, a
 ## 03/12 handoff and operations
 - [ ] A/B/C verify PDF page counts, video duration/format, ZIP contents/reproducibility and all links. Team leader submits on official site before 18:00; save platform receipt/timestamp and final file hashes outside public repo. If resubmitting before cutoff, latest valid submission is the one judged; verify all files again.
 - [ ] B monitors cheap /healthz until 11/12; check error/usage counts and budget, no input logs. Keep exact revision and credentials active. Incident: identify issue, restore same revision if permitted; do not change submitted behavior after deadline; consult BTC if unclear. A backup contact can access platform account via approved team process, not shared plaintext secrets.
+
+## Consolidated candidate preflight
+
+- [x] Local CPU ONNX export, Compose startup and real model analysis.
+- [x] Draft guide, demo flow and slides in [A04 draft](demo-draft.md).
+- [ ] Fresh human Chrome session, real toolbar capture, keyboard/mobile acceptance and public HTTPS.
+- [ ] Resolve holdout recall/FPR failure and confirm independently reviewed labels.
+- [ ] Confirm production ingress, resources, exact revision and extension host configuration.

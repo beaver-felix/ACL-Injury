@@ -1,0 +1,23 @@
+# Synthetic evaluation
+
+The pinned CPU stack was evaluated on 30 author-labeled cases, with 12 dev and 18 holdout. Labels are synthetic and require two independent human reviews. The holdout has 9 risky, 6 benign and 3 ambiguous cases. Across both splits there are 13 image-only, 11 text-only and 6 mixed cases. Images were generated in memory from the supplied messages using Pillow and Noto Sans. No real messages or scan images were retained. The exporter checks a separate set of text examples and those scores are excluded from this report.
+
+`freeze.sha256` locks the fixture data, runner, exported models and risk policy. An initial run used an older local process after a port collision. The JSON files report the rerun against the Docker build with the frozen code. Both runs exposed the same holdout labels and no model retuning followed. Treat this as exploratory evidence until labels and a fresh holdout are reviewed.
+
+Run on Linux x86-64, Intel Core i5-12500H, local Docker with the CPU provider and one request at a time.
+
+```bash
+sha256sum -c evaluation/freeze.sha256
+vision-api/inference/.venv/bin/python evaluation/run.py \
+  --split holdout --font /usr/share/fonts/noto/NotoSans-Regular.ttf \
+  --output /tmp/scamlens-holdout.json
+```
+
+HIGH and MEDIUM count as flagged. Risky UNKNOWN counts as a missed flag. Benign UNKNOWN counts as unflagged under this binary protocol. Ambiguous cases are reported separately. Latency is client round-trip in warm local conditions, with nearest-rank p95. The lexical baseline saw the original synthetic transcript even on image-only cases. That gives the baseline cleaner text than the OCR pipeline sees and makes its perfect score on this small authored set unsuitable as a generalization estimate.
+
+| Holdout method | TP / FP / FN / TN | Precision | Recall | F1 | FPR | UNKNOWN | p50 / p95 |
+|---|---|---|---|---|---|---|---|
+| ONNX + OCR + gateway policy | 3 / 3 / 6 / 3 | 50% | 33.33% | 40% | 50% | 5.56% | 400.95 / 598.63 ms |
+| Lexical baseline with transcript | 9 / 0 / 0 / 6 | 100% | 100% | 100% | 0% | 0% | — |
+
+The model missed recall ≥80% and FPR ≤25%. All 18 responses passed the runner's minimal shape and mode check and p95 was within 15 seconds. Full schema checks are recorded in the integration report separately. Per-case outcomes are in [holdout-results.json](holdout-results.json) and [dev-results.json](dev-results.json). Review missed detections and false alerts using dev cases, then obtain an independently labeled fresh holdout before making release claims.

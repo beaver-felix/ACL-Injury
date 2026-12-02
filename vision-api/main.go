@@ -114,6 +114,7 @@ type Directive struct {
 }
 
 type AnalyzeResponse struct {
+	Mode              string         `json:"mode"`
 	RequestID         string         `json:"request_id"`
 	SessionID         string         `json:"session_id"`
 	TabID             string         `json:"tab_id"`
@@ -138,6 +139,7 @@ type OCRBlock struct {
 }
 
 type InferResponse struct {
+	Mode        string
 	VisionProbs [5]float64 `json:"vision_probs"`
 	TextProbs   [5]float64 `json:"text_probs"`
 	HasOCRText  bool       `json:"has_ocr_text"`
@@ -265,6 +267,8 @@ func isDedupHit(s SessionState, dhash, domHash uint64, tsMs int64, surface strin
 }
 
 type SessionState struct {
+	Mode           string
+	ExactDigest    [32]byte
 	LastFrameSeq   int
 	LastFrameTsMs  int64
 	LastDHash      uint64
@@ -373,13 +377,13 @@ var explanations = map[[2]string][3]string{
 		"Quảng cáo có nội dung thúc giục hoặc ưu đãi bất thường. Hãy cẩn trọng."},
 	{"scam_ad", "malicious"}: {"AD_FRAUDULENT_BAIT",
 		"Likely scam ad blocked: matches fraudulent giveaways, fake investments, or click-bait.",
-		"Đã chặn quảng cáo lừa đảo: khớp mẫu tặng quà giả, đầu tư lừa đảo hoặc bẫy nhấp chuột."},
+		"Dấu hiệu rủi ro cao trong quảng cáo: khớp mẫu tặng quà giả, đầu tư lừa đảo hoặc bẫy nhấp chuột."},
 	{"scam_video", "suspicious"}: {"VIDEO_SUSPICIOUS",
 		"Video shows suspicious promotional claims or overlays. Avoid scanning unknown QR codes.",
 		"Video có nội dung hoặc lớp phủ đáng ngờ. Tránh quét mã QR lạ hoặc chuyển tiền."},
 	{"scam_video", "malicious"}: {"VIDEO_IMPERSONATION_SCAM",
 		"Interaction blocked: video matches impersonated endorsements, fake crypto giveaways, or QR bait.",
-		"Đã chặn tương tác: video có dấu hiệu giả mạo người nổi tiếng, tặng tiền ảo giả hoặc bẫy mã QR."},
+		"Dấu hiệu rủi ro cao trong video: video có dấu hiệu giả mạo người nổi tiếng, tặng tiền ảo giả hoặc bẫy mã QR."},
 }
 
 func scrubPII(text string) string {
@@ -710,6 +714,7 @@ type wsHeader struct {
 }
 
 type wsReply struct {
+	Mode        string     `json:"mode"`
 	ID          string     `json:"id"`
 	OK          bool       `json:"ok"`
 	Error       string     `json:"error,omitempty"`
@@ -885,6 +890,7 @@ func (c *SidecarClient) runLoop() {
 func (c *SidecarClient) readLoop(conn *websocket.Conn) {
 	pongWait := max(c.pingInterval*2+5*time.Second, 25*time.Second)
 	_ = conn.SetReadDeadline(time.Now().Add(pongWait))
+	conn.SetReadLimit(256 * 1024)
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(pongWait)) })
 	for {
 		mt, payload, err := conn.ReadMessage()
@@ -906,11 +912,11 @@ func (c *SidecarClient) readLoop(conn *websocket.Conn) {
 		if !ok {
 			continue
 		}
-		if !rep.OK {
+		if !rep.OK || (rep.Mode != "model" && rep.Mode != "fixture") {
 			ch <- inferOutcome{err: errors.New(rep.Error)}
 			continue
 		}
-		ch <- inferOutcome{resp: InferResponse{rep.VisionProbs, rep.TextProbs, rep.HasOCRText, rep.OCRFullText, rep.OCRBlocks}}
+		ch <- inferOutcome{resp: InferResponse{rep.Mode, rep.VisionProbs, rep.TextProbs, rep.HasOCRText, rep.OCRFullText, rep.OCRBlocks}}
 	}
 }
 
@@ -977,7 +983,7 @@ func newRouter(cfg Config, store *SessionStore, infer InferClient) http.Handler 
 	mux.HandleFunc("POST /v1/analyze", g.handleAnalyze)
 	mux.HandleFunc("OPTIONS /v1/analyze", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-Id")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		mux.ServeHTTP(w, r)
@@ -1061,6 +1067,10 @@ func (g *gateway) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 				}
 				return
 			}
+			if imgBytes != nil {
+				writeErr(w, 422, "INVALID_METADATA", "duplicate image part", reqID)
+				return
+			}
 			imgBytes = data
 		case "metadata":
 			data, rerr := readLimited(part, 64*1024)
@@ -1069,10 +1079,14 @@ func (g *gateway) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, 422, "INVALID_METADATA", "metadata too large", reqID)
 				return
 			}
+			if metaRaw != nil {
+				writeErr(w, 422, "INVALID_METADATA", "duplicate metadata part", reqID)
+				return
+			}
 			metaRaw = data
 		default:
-			_, _ = io.Copy(io.Discard, io.LimitReader(part, 64*1024))
-			_ = part.Close()
+			writeErr(w, 422, "INVALID_METADATA", "unexpected multipart part", reqID)
+			return
 		}
 	}
 
@@ -1081,7 +1095,11 @@ func (g *gateway) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "INVALID_METADATA", err.Error(), reqID)
 		return
 	}
-	dhash, err := validateAndHash(imgBytes, g.cfg.MaxImageBytes)
+	var dhash uint64
+	textOnly := imgBytes == nil && len(meta.DOMBlocks) > 0 && strings.TrimSpace(meta.DOMBlocks[0].Text) != ""
+	if !textOnly {
+		dhash, err = validateAndHash(imgBytes, g.cfg.MaxImageBytes)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, errPayloadTooLarge):
@@ -1095,18 +1113,25 @@ func (g *gateway) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	}
 
 	domHash := computeDOMHash(meta.DOMBlocks, meta.VisualRegions)
-	prev, hasPrev := g.store.Get(meta.SessionID, meta.TabID)
+	key := sha256.Sum256([]byte(r.Header.Get("Authorization") + "|" + meta.SessionID + "|" + meta.Locale))
+	storeID := hex.EncodeToString(key[:])
+	exact := sha256.Sum256(imgBytes)
+	prev, hasPrev := g.store.Get(storeID, meta.TabID)
+	if prev.ExactDigest != exact || prev.LastDOMHash != domHash || prev.LastSurface != meta.SurfaceType {
+		prev = SessionState{}
+		hasPrev = false
+	}
 	if hasPrev && isDedupHit(prev, dhash, domHash, meta.TimestampMs, meta.SurfaceType, g.cfg.DedupHammingMax, g.cfg.DedupMaxAgeMs) {
 		imgBytes = nil
 		prev.LastFrameSeq, prev.LastFrameTsMs = meta.FrameSeq, meta.TimestampMs
-		g.store.Put(meta.SessionID, meta.TabID, prev)
+		g.store.Put(storeID, meta.TabID, prev)
 		dirs := nonNilDirectives(prev.LastDirectives)
 		act := "none"
 		if len(dirs) > 0 {
 			act = dirs[0].Action
 		}
 		writeJSON(w, 200, AnalyzeResponse{
-			reqID, meta.SessionID, meta.TabID, meta.FrameSeq, prev.LastVerdict, act,
+			prev.Mode, reqID, meta.SessionID, meta.TabID, meta.FrameSeq, prev.LastVerdict, act,
 			dominantCategory(prev.LastVerdict, prev.EMAScores), clamp(1.0-prev.EMAScores.Benign, 0, 1),
 			prev.EMAScores, dirs, true, elapsedMs(start),
 		})
@@ -1125,18 +1150,21 @@ func (g *gateway) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", "1")
 			writeErr(w, 503, "OVERLOADED", "inference sidecar unavailable", reqID)
 		default:
-			slog.Error("sidecar infer failed", "request_id", reqID, "err", err.Error())
+			slog.Error("sidecar infer failed", "request_id", reqID)
 			writeErr(w, 500, "INTERNAL_ERROR", "inference failed", reqID)
 		}
 		return
 	}
 
 	verdict, action, domCat, risk, ema, dirs, excerpts := evaluatePolicy(prev, inf, meta)
-	g.store.Put(meta.SessionID, meta.TabID, SessionState{
-		meta.FrameSeq, meta.TimestampMs, dhash, domHash, true, meta.SurfaceType, verdict, ema, excerpts, dirs,
+	if !inf.HasOCRText || ((verdict == "malicious" || verdict == "suspicious") && (len(dirs) == 0 || dirs[0].OCRTextAnchor == "")) || len([]rune(strings.TrimSpace(inf.OCRFullText))) < 8 {
+		verdict, action, domCat, dirs = "unknown", "verify", "undetermined", nil
+	}
+	g.store.Put(storeID, meta.TabID, SessionState{
+		inf.Mode, exact, meta.FrameSeq, meta.TimestampMs, dhash, domHash, true, meta.SurfaceType, verdict, ema, excerpts, dirs,
 	})
 	writeJSON(w, 200, AnalyzeResponse{
-		reqID, meta.SessionID, meta.TabID, meta.FrameSeq, verdict, action, domCat, risk,
+		inf.Mode, reqID, meta.SessionID, meta.TabID, meta.FrameSeq, verdict, action, domCat, risk,
 		ema, nonNilDirectives(dirs), false, elapsedMs(start),
 	})
 }
@@ -1170,10 +1198,10 @@ func parseMetadata(raw []byte, nowMs int64) (FrameMetadata, error) {
 		return FrameMetadata{}, errors.New("invalid locale")
 	}
 	if len(m.DOMBlocks) > 24 {
-		m.DOMBlocks = m.DOMBlocks[:24]
+		return FrameMetadata{}, errors.New("too many text blocks")
 	}
 	for i := range m.DOMBlocks {
-		m.DOMBlocks[i].Text = truncateRunes(strings.TrimSpace(m.DOMBlocks[i].Text), 300)
+		m.DOMBlocks[i].Text = truncateRunes(strings.TrimSpace(scrubPII(m.DOMBlocks[i].Text)), 300)
 	}
 	if len(m.VisualRegions) > 12 {
 		m.VisualRegions = m.VisualRegions[:12]
@@ -1270,11 +1298,15 @@ func envInt(k string, def int) int {
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	if len(os.Getenv("GATEWAY_SECRET")) < 24 {
+		slog.Error("set GATEWAY_SECRET to at least 24 random characters")
+		os.Exit(1)
+	}
 	wsURL := envStr("SIDECAR_WS_URL", "ws://127.0.0.1:8090/ws/infer")
 	store := newSessionStore(defaultSessionCap, time.Duration(envInt("SESSION_TTL_SEC", 120))*time.Second, time.Now)
 	sidecar := newSidecarClient(wsURL, 10*time.Second, 200*time.Millisecond, 2*time.Second)
 	srv := &http.Server{
-		Addr: ":" + envStr("PORT", "8080"),
+		Addr: envStr("BIND_HOST", "127.0.0.1") + ":" + envStr("PORT", "8080"),
 		Handler: newRouter(Config{
 			MaxImageBytes:    envInt("MAX_IMAGE_BYTES", defaultMaxImageBytes),
 			MaxConcurrent:    envInt("MAX_CONCURRENT", defaultMaxConcurrent),
@@ -1284,7 +1316,7 @@ func main() {
 			GatewaySecret:    os.Getenv("GATEWAY_SECRET"),
 		}, store, sidecar),
 		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		ReadTimeout:       20 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

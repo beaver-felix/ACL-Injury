@@ -6,4 +6,6 @@
 **/.ruff_cache
 vision-api/models
 backend/data
-chrome-ext
+tmp/
+.env*
+*.duckdb*

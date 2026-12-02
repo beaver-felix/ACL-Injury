@@ -61,6 +61,8 @@ VOCAB: list[tuple[str, int, float]] = [
 
 
 def generate_test_bundle(output_dir: Path) -> Path:
+    if (output_dir / "pretrained.complete").exists():
+        raise ValueError("use a separate directory for fixtures")
     output_dir.mkdir(parents=True, exist_ok=True)
     w = np.zeros((3, 5), dtype=np.float32)
     w[:, 3], w[:, 4] = [2.5, -1.5, -1.5], [-1.5, -1.5, 2.5]

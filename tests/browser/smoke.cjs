@@ -1,0 +1,61 @@
+const { chromium }=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+  const ext=path.resolve('chrome-ext');
+  const ctx=await chromium.launchPersistentContext('',{channel:'chromium',headless:true,args:['--disable-extensions-except='+ext,'--load-extension='+ext]});
+  try{
+    const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
+    for(const url of ['http://127.0.0.1:8081/','chrome-extension://'+new URL(sw.url()).host+'/scan.html']){
+      const page=await ctx.newPage();let calls=0;
+      page.on('request',r=>{if(r.url().endsWith('/v1/analyze'))calls++});
+      await page.setViewportSize({width:390,height:844});
+      await page.goto(url);
+      await page.locator('#message').fill('Chuyển tiền ngay để xác minh danh tính tài khoản.');
+      await page.getByRole('button',{name:'Phân tích'}).click();
+      assert.equal(calls,0);
+      await page.locator('#consent').check();
+      await page.getByRole('button',{name:'Phân tích'}).click();
+      await page.getByText('Mô hình ONNX',{exact:false}).waitFor({timeout:20000});
+      assert.equal(calls,1);
+      await page.getByRole('button',{name:'Làm lại'}).click();
+      assert.equal(await page.locator('#message').inputValue(),'');
+      if (url.startsWith('http:')) {
+        await page.route('**/v1/analyze', route => route.fulfill({ status: 503, body: '{}' }));
+        await page.locator('#message').fill('Thông báo thử nghiệm.');
+        await page.locator('#consent').check();
+        await page.getByRole('button',{name:'Phân tích'}).click();
+        await page.getByText('Chưa có kết luận.',{exact:false}).waitFor();
+        assert.equal(await page.locator('#inputs').isEnabled(),true);
+      }
+      await page.close();
+      console.log('PASS consent, real inference and reset',new URL(url).protocol);
+    }
+    const page=await ctx.newPage();
+    await page.route('**/synthetic-guard', route => route.fulfill({contentType:'text/html',body:'<!doctype html><title>Guard fixture</title>'}));
+    await page.goto('http://127.0.0.1:8081/synthetic-guard');
+    await page.evaluate(()=>{
+      window.attempts=0;
+      window.chrome={runtime:{
+        onMessage:{addListener(callback){window.guardMessage=callback;}},
+        sendMessage:()=>Promise.resolve('Chưa đủ bằng chứng')
+      }};
+      document.body.innerHTML='<form><input type="password"><button>Thanh toán</button></form>';
+      document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();window.attempts++;});
+    });
+    await page.addScriptTag({path:path.join(ext,'content.js')});
+    await page.evaluate(()=>window.guardMessage({type:'guard-toggle'},null,()=>{}));
+    const button=page.getByRole('button',{name:'Thanh toán'});
+    const messages=[];
+    page.on('dialog', async dialog => {
+      messages.push(dialog.message());
+      await dialog.accept();
+    });
+    await button.click();
+    await page.waitForFunction(()=>document.querySelector('button') && window.attempts===0);
+    assert.equal(messages.length,2);
+    await button.click();
+    assert.equal(await page.evaluate(()=>window.attempts),1);
+    console.log('PASS guard confirmation, no replay and one explicit form submit');
+  }finally{await ctx.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

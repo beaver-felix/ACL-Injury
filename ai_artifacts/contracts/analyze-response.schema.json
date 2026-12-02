@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScamLens multipart gateway response",
+  "type": "object",
+  "required": ["request_id", "mode", "verdict", "directives", "latency_ms", "recommended_action", "dominant_category", "risk_score", "dedup_hit", "session_id", "tab_id", "frame_seq", "category_scores"],
+  "properties": {
+    "request_id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{8,64}$"},
+    "mode": {"enum": ["model", "fixture"]},
+    "verdict": {"enum": ["safe", "suspicious", "malicious", "unknown"]},
+    "recommended_action": {"type": "string"},
+    "dominant_category": {"enum": ["benign", "social_engineering", "scam_email", "scam_ad", "scam_video", "undetermined"]},
+    "risk_score": {"type": "number", "minimum": 0, "maximum": 1},
+    "latency_ms": {"type": "number", "minimum": 0},
+    "dedup_hit": {"type": "boolean"},
+    "session_id": {"type": "string"},
+    "tab_id": {"type": "string"},
+    "frame_seq": {"type": "integer", "minimum": 0},
+    "category_scores": {"type": "object"},
+    "directives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["human_explanation", "reason_code"],
+        "properties": {
+          "human_explanation": {"type": "string", "minLength": 1},
+          "reason_code": {"type": "string", "minLength": 1},
+          "ocr_text_anchor": {"type": "string", "maxLength": 48}
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"verdict": {"enum": ["suspicious", "malicious"]}}},
+      "then": {"properties": {"directives": {"minItems": 1, "contains": {"required": ["ocr_text_anchor"], "properties": {"ocr_text_anchor": {"minLength": 1}}}}}}
+    },
+    {
+      "if": {"properties": {"verdict": {"const": "unknown"}}},
+      "then": {"properties": {"dominant_category": {"const": "undetermined"}, "directives": {"maxItems": 0}}}
+    }
+  ]
+}

@@ -19,13 +19,11 @@ cleanup() {
 }
 
 ensure_models() {
-  if [[ ! -f "$MODELS_DIR/vision_scam.onnx" || ! -f "$MODELS_DIR/text_scam.onnx" || ! -f "$MODELS_DIR/tokenizer.json" ]]; then
-    echo "-> Generating offline test ONNX bundle in $MODELS_DIR..."
-    uv run --project "$INF_DIR" python "$INF_DIR/test_infer.py" --output-dir "$MODELS_DIR"
-    OCR_BACKEND="${OCR_BACKEND:-fixture}"
-  else
-    OCR_BACKEND="${OCR_BACKEND:-rapidocr}"
+  if [[ ! -f "$MODELS_DIR/pretrained.complete" ]]; then
+    echo "Export pretrained models first with bash deploy.sh export-models" >&2
+    return 1
   fi
+  OCR_BACKEND=rapidocr
 }
 
 start_vision() {
@@ -70,13 +68,13 @@ case "${1:-local}" in
     (cd "$INF_DIR" && uv run python -m pytest test_infer.py -v)
     ;;
   models)
+    MODELS_DIR="$ROOT/tmp/fixture-models"
     uv run --project "$INF_DIR" python "$INF_DIR/test_infer.py" --output-dir "$MODELS_DIR"
     ;;
   export-models)
     uv run --no-project --python 3.12 \
-      --extra-index-url https://download.pytorch.org/whl/cpu \
-      --index-strategy unsafe-best-match \
-      --with torch --with transformers --with onnx --with sentencepiece --with protobuf --with pillow \
+      --with "torch @ https://download.pytorch.org/whl/cpu/torch-2.6.0%2Bcpu-cp312-cp312-linux_x86_64.whl" \
+      --with transformers==4.49.0 --with onnx --with sentencepiece --with protobuf --with pillow \
       python "$INF_DIR/export_models.py" --output-dir "$MODELS_DIR"
     ;;
   *)

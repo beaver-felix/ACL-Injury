@@ -67,7 +67,7 @@ def check_local_links() -> int:
     checked = 0
     failures: list[str] = []
     for markdown in sorted(ROOT.rglob("*.md")):
-        if any(part.startswith(".") and part not in {"."} for part in markdown.relative_to(ROOT).parts):
+        if any((part.startswith(".") and part != ".") or part in {"tmp", "node_modules"} for part in markdown.relative_to(ROOT).parts):
             continue
         content = markdown.read_text(encoding="utf-8")
         for raw_target in MARKDOWN_LINK.findall(content):

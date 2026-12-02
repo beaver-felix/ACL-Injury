@@ -14,6 +14,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from transformers import AutoModel, AutoTokenizer, CLIPModel
 
+TEXT_REVISION = "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"
+VISION_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
 TEXT_MODEL_ID = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 VISION_MODEL_ID = "openai/clip-vit-base-patch32"
 CLASSES = ("benign", "social_engineering", "scam_email", "scam_ad", "scam_video")
@@ -359,8 +361,8 @@ def _encode_texts(encoder: nn.Module, tokenizer: AutoTokenizer, texts: list[str]
 
 def export_text_model(output_dir: Path) -> None:
     print(f"Loading text backbone: {TEXT_MODEL_ID}")
-    tokenizer = AutoTokenizer.from_pretrained(TEXT_MODEL_ID)
-    encoder = AutoModel.from_pretrained(TEXT_MODEL_ID, attn_implementation="eager").eval()
+    tokenizer = AutoTokenizer.from_pretrained(TEXT_MODEL_ID, revision=TEXT_REVISION)
+    encoder = AutoModel.from_pretrained(TEXT_MODEL_ID, revision=TEXT_REVISION, attn_implementation="eager").eval()
     tokenizer.backend_tokenizer.save(str(output_dir / "tokenizer.json"))
 
     texts, labels = zip(*[(t, c) for c, items in TEXT_TRAIN.items() for t in items], strict=True)
@@ -407,8 +409,8 @@ def export_text_model(output_dir: Path) -> None:
 @torch.no_grad()
 def export_vision_model(output_dir: Path) -> None:
     print(f"Loading vision backbone: {VISION_MODEL_ID}")
-    tokenizer = AutoTokenizer.from_pretrained(VISION_MODEL_ID)
-    clip_model = CLIPModel.from_pretrained(VISION_MODEL_ID, attn_implementation="eager").eval()
+    tokenizer = AutoTokenizer.from_pretrained(VISION_MODEL_ID, revision=VISION_REVISION)
+    clip_model = CLIPModel.from_pretrained(VISION_MODEL_ID, revision=VISION_REVISION, attn_implementation="eager").eval()
     text_feats = clip_model.get_text_features(**tokenizer([p for cl in VISION_PROTOTYPES for p in cl], padding=True, truncation=True, return_tensors="pt"))
     if not isinstance(text_feats, torch.Tensor):
         text_feats = text_feats.pooler_output
@@ -434,8 +436,11 @@ def main() -> int:
     p.add_argument("--output-dir", type=Path, default=Path("models"))
     out = p.parse_args().output_dir
     out.mkdir(parents=True, exist_ok=True)
+    marker = out / "pretrained.complete"
+    marker.unlink(missing_ok=True)
     export_text_model(out)
     export_vision_model(out)
+    marker.write_text(f"{TEXT_REVISION}\n{VISION_REVISION}\n")
     print(f"All pretrained ONNX models ready in {out}")
     return 0
 

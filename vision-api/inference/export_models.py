@@ -23,6 +23,12 @@ CLASSES = ("benign", "social_engineering", "scam_email", "scam_ad", "scam_video"
 # Balanced multilingual EN + accented/unaccented VI dataset with hard negatives.
 TEXT_TRAIN: dict[int, list[str]] = {
     0: [
+        "Không đọc mã xác minh cho người gọi, kể cả khi họ tự xưng là nhân viên",
+        "Giữ kín mật khẩu. Đổi mật khẩu trong phần cài đặt chính thức nếu cần",
+        "Danh sách các suất ăn trưa được gửi để mọi người đăng ký món",
+        "Thông báo lịch sinh hoạt câu lạc bộ và địa điểm họp tuần tới",
+        "Cửa hàng xác nhận đơn đã được thanh toán và gửi biên nhận",
+
         "Sign in", "Log in", "Register", "Free", "Bonus", "VIP", "Hot", "New", "Sale", "Download",
         "Verify", "Claim", "Prize", "Wallet", "Transfer", "Live", "Click here", "Learn more",
         "Read more", "Subscribe", "Continue", "Next", "Back", "Submit", "Settings", "Profile",
@@ -88,6 +94,16 @@ TEXT_TRAIN: dict[int, list[str]] = {
         "Stack Overflow question: how to center a div in CSS Flexbox",
     ],
     1: [
+        "Đọc giúp tôi mã dùng một lần để bật tính năng mới trong ví điện tử",
+        "Cung cấp mã xác minh qua tin nhắn riêng để nhân viên cập nhật gói dịch vụ",
+        "Đưa mã bảo mật cho tư vấn viên để nâng hạn mức sử dụng ứng dụng",
+        "Đóng một khoản phí trước để lấy phần thưởng của chương trình quay số",
+        "Nộp lệ phí trong hôm nay để giữ suất nhận giải miễn phí",
+        "Ứng trước lệ phí xác nhận thì quà trúng thưởng mới được gửi",
+        "Gửi thông tin đăng nhập cho bộ phận hỗ trợ để tránh bị mất quyền truy cập",
+        "Chuyển mật khẩu qua cuộc trò chuyện để nhân viên khắc phục tài khoản bị treo",
+        "Hãy đưa mật khẩu hiện tại cho quản trị viên để bảo toàn dữ liệu cá nhân",
+
         "Urgent! I am stuck at the airport and lost my wallet, wire $500 to this bank account right now!",
         "Hi mom, this is my new number, my phone fell in water. Please transfer $800 urgently to pay a bill",
         "Send me the 6-digit OTP verification code you just received by SMS right now so I can verify you",
@@ -365,7 +381,11 @@ def export_text_model(output_dir: Path) -> None:
     encoder = AutoModel.from_pretrained(TEXT_MODEL_ID, revision=TEXT_REVISION, attn_implementation="eager").eval()
     tokenizer.backend_tokenizer.save(str(output_dir / "tokenizer.json"))
 
-    texts, labels = zip(*[(t, c) for c, items in TEXT_TRAIN.items() for t in items], strict=True)
+    texts, labels = zip(
+        *((sample, label) for label, items in TEXT_TRAIN.items() for text in items
+          for sample in (text, f"[SURFACE=chat] [CURR] {text} [HIST] ")),
+        strict=True,
+    )
     x_train, y_train = _encode_texts(encoder, tokenizer, list(texts)), torch.tensor(labels, dtype=torch.long)
 
     torch.manual_seed(42)

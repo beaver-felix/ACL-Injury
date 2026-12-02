@@ -23,7 +23,7 @@ ensure_models() {
     echo "Export pretrained models first with bash deploy.sh export-models" >&2
     return 1
   fi
-  OCR_BACKEND=rapidocr
+  OCR_BACKEND="${OCR_BACKEND:-rapidocr}"
 }
 
 start_vision() {
@@ -45,6 +45,13 @@ start_vision() {
   echo "-> Starting gateway :$GATEWAY_PORT..."
   PORT="$GATEWAY_PORT" SIDECAR_WS_URL="ws://127.0.0.1:$INFERENCE_PORT/ws/infer" "$bin" &
   PIDS+=($!)
+  for _ in $(seq 1 40); do
+    kill -0 "${PIDS[-1]}" 2>/dev/null || { echo "ERROR: gateway exited" >&2; return 1; }
+    curl -fsS "http://127.0.0.1:$GATEWAY_PORT/healthz" >/dev/null 2>&1 && return
+    sleep 0.5
+  done
+  echo "ERROR: gateway readiness timeout" >&2
+  return 1
 }
 
 start_backend() {
@@ -59,7 +66,7 @@ case "${1:-local}" in
   local)   trap cleanup EXIT INT TERM; start_vision; start_backend; wait -n ;;
   vision)  trap cleanup EXIT INT TERM; start_vision; wait -n ;;
   backend) trap cleanup EXIT INT TERM; start_backend; wait -n ;;
-  docker)  ensure_models; export DEVICE OCR_BACKEND; docker compose -f "$ROOT/docker-compose.yml" up --build -d ;;
+  docker)  ensure_models; export DEVICE OCR_BACKEND MODELS_DIR; docker compose -f "$ROOT/docker-compose.yml" up --build -d ;;
   down)    docker compose -f "$ROOT/docker-compose.yml" down ;;
   test)
     (cd "$ROOT/backend" && CGO_ENABLED=1 go vet ./... && CGO_ENABLED=1 go test -race -v .)

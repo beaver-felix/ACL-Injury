@@ -20,9 +20,9 @@ Cài extension tại `chrome://extensions` bằng **Developer mode → Load unpa
 ## Vận hành
 
 - Go control plane phục vụ web và API tại 8081. Go Vision Gateway tại 8080 và Python sidecar tại 8090 chỉ truy cập được trong mạng Compose. HMAC dùng chung ở hai dịch vụ Go. DuckDB lưu tài khoản và cấu hình cổng trong volume.
-- Bản local dùng CPU. Model nằm trong `vision-api/models/` và được mount chỉ đọc. Model ID và revision ở `vision-api/inference/export_models.py`. ONNX Runtime chạy CLIP cho ảnh và MiniLM cho văn bản, RapidOCR lấy chữ từ ảnh. Đầu MiniLM được fit trên dữ liệu tổng hợp. CLIP đối chiếu nguyên mẫu lớp. Chỉ số rủi ro là điểm heuristic.
+- Bản local dùng CPU. Model nằm trong `vision-api/models/` và được mount chỉ đọc. Model ID và revision ở `vision-api/inference/export_models.py`. ONNX Runtime chạy CLIP cho ảnh và MiniLM cho văn bản, Tesseract với bộ dữ liệu tiếng Việt và tiếng Anh đã ghim lấy chữ từ ảnh trong Compose. Chạy trực tiếp ngoài Docker vẫn hỗ trợ RapidOCR. Đầu MiniLM được fit trên dữ liệu tổng hợp. CLIP đối chiếu nguyên mẫu lớp. Chỉ số rủi ro là điểm heuristic.
 - Để triển khai, đặt reverse proxy HTTPS trước cổng loopback 8081, bật giới hạn lưu lượng và kích thước request, cấp secret ngẫu nhiên từ kho secrets, kiểm tra health và chạy lại các ca synthetic. Giữ gateway và sidecar trong mạng riêng. Sửa `LOCAL_BACKEND` trong `chrome-ext/scan.js` cùng `host_permissions` trong `chrome-ext/manifest.json` theo origin HTTPS trước khi đóng gói extension.
-- Dừng bằng `docker compose down`. Để rollback, giữ image tag/digest của lần triển khai trước, thư mục model cũ và backup DuckDB. Khôi phục theo cùng revision và kiểm tra health, phân tích text và ảnh.
+- Có thể dùng biến `MODELS_DIR` để trỏ Compose đến một bundle đã export riêng. Dừng bằng `docker compose down`. Để rollback, giữ image tag/digest của lần triển khai trước, thư mục model cũ và backup DuckDB. Khôi phục theo cùng revision và kiểm tra health, phân tích text và ảnh.
 - [Hợp đồng API](ai_artifacts/docs/api-contracts.md), [đánh giá](evaluation/README.md), [báo cáo tích hợp](ai_artifacts/docs/mvp-integration-report.md).
 
 ## Kiểm tra

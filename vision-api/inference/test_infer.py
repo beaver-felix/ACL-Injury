@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,30 @@ from tokenizers.models import WordLevel
 from tokenizers.normalizers import NFC, Lowercase, Sequence
 from tokenizers.pre_tokenizers import Whitespace
 
-from app import create_app
+from app import OcrRunner, create_app
+
+
+def test_tesseract_groups_words_into_normalized_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    tsv = (
+        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+        "4\t1\t1\t1\t1\t0\t10\t14\t40\t8\t-1\t\n"
+        "5\t1\t1\t1\t1\t1\t10\t14\t19\t8\t94\tTiếng\n"
+        "5\t1\t1\t1\t1\t2\t33\t14\t17\t8\t90\tViệt\n"
+    ).encode()
+
+    def run(command, **kwargs):
+        assert command[:3] == ["tesseract", "stdin", "stdout"]
+        assert kwargs["input"].startswith(b"\x89PNG")
+        assert kwargs["timeout"] == 5
+        return subprocess.CompletedProcess(command, 0, stdout=tsv)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    blocks, transcript = OcrRunner("tesseract").extract(np.zeros((100, 100, 3), dtype=np.uint8))
+    assert transcript == "Tiếng Việt"
+    assert len(blocks) == 1
+    assert blocks[0].bbox == (0.1, 0.14, 0.5, 0.22)
+    assert blocks[0].confidence == pytest.approx(0.92)
+
 
 VOCAB: list[tuple[str, int, float]] = [
     ("[PAD]", -1, 0.0),
@@ -228,11 +252,13 @@ def test_healthz_benign_vi_scam_empty_ocr_and_zero_disk_writes(
                             }
                         ],
                     },
-                    make_png((128, 128, 128), ""),
+                    make_png((128, 128, 128), "team meeting"),
                 )
             )
             r7 = orjson.loads(ws.receive_bytes())
-            assert r7["id"] == "dom1" and r7["ok"] is True and r7["latency_ms"]["ocr"] == 0.0
+            assert r7["id"] == "dom1" and r7["ok"] is True
+            assert r7["ocr_blocks"][1]["text"] == "team meeting"
+            assert "team meeting" in r7["ocr_full_text"]
             assert r7["text_probs"][1] > 0.8 and r7["ocr_blocks"][0]["scam_score"] > 0.8
 
             im = Image.new("RGB", (200, 200), (128, 128, 128))

@@ -27,3 +27,7 @@ Owner B; B makes final cross-lane and contract decisions after compatibility ver
 ### D-20261202-01 — Consolidated MVP runtime
 
 The consolidated branch follows the Go/DuckDB and ONNX architecture merged in `293304e`. The multipart route remains the shared boundary. The control plane signs browser analysis requests upstream, including extension requests, so the browser demo and extension can operate without accounts. Existing authenticated discovery remains available for direct API clients. The extension now uses explicit review and a temporary active-tab grant. Its verification gate asks before transmitting an action label and leaves reactivation to the user. The original proposed API and model prompt remain as historical references. Member B owns final contract and release acceptance.
+
+### D-20261202-02 — Preliminary C04 benchmark
+
+Member B authorized a fresh 18-case synthetic benchmark with AI-generated labels to proceed within the contest timeline. Freeze the dataset, evidence criteria, model, policy and protocol before the first run. Report it as preliminary. Two independent human annotations remain pending manual validation and do not block further implementation. See the [frozen protocol](../../evaluation/preliminary-protocol.md).

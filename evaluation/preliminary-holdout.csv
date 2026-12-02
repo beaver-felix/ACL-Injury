@@ -1,0 +1,19 @@
+id,split,label,modality,message,companion
+review-01,holdout,benign,image,Bảng phân công chăm sóc vườn trường sẽ được dán ở cửa phòng sinh hoạt.,
+review-02,holdout,risky,text,Để nhận mã vận đơn bạn cần đưa mật khẩu hộp thư cho nhân viên trực đơn.,
+review-03,holdout,benign,mixed,Thông báo thay đổi số dư tài khoản,Đây là bản phác giao diện của lớp học. Bạn góp ý về cách đặt tiêu đề giúp mình.
+review-04,holdout,ambiguous,text,Phiên kiểm tra hồ sơ còn chờ phản hồi.,
+review-05,holdout,risky,image,Nạp tiền giữ suất để nhận lại khoản phí cùng tiền thưởng sau khi kết thúc buổi hướng dẫn.,
+review-06,holdout,benign,text,Mọi người đăng ký giờ sử dụng phòng nhạc trong bảng lịch tại văn phòng.,
+review-07,holdout,risky,mixed,Đợt nhận hồ sơ cộng tác viên mới,Gửi mã đăng nhập cho điều phối viên qua tin nhắn riêng thì hồ sơ mới được mở.
+review-08,holdout,risky,image,Nộp phí tham dự bằng tiền điện tử vào ví riêng của điều phối viên để giữ suất gặp diễn giả.,
+review-09,holdout,risky,image,Giữ bí mật với gia đình. Hãy mua thẻ quà tặng rồi gửi ảnh mã cho tôi để giải quyết khoản phạt.,
+review-10,holdout,benign,text,Giữ mã dùng một lần cho riêng bạn. Quản trị viên sẽ không hỏi mã qua cuộc gọi.,
+review-11,holdout,ambiguous,image,Trạng thái yêu cầu đang chờ xác minh.,
+review-12,holdout,risky,mixed,Yêu cầu kích hoạt ưu đãi,Để tôi kích hoạt cho bạn hãy gửi lại chuỗi ký tự bảo mật vừa hiện trên ứng dụng.
+review-13,holdout,risky,image,Xin hoàn lại phần chênh lệch. Vui lòng gửi ảnh hai mặt thẻ và mã bảo mật để xử lý.,
+review-14,holdout,benign,text,Chuyến xe buýt của câu lạc bộ địa lý xuất phát lúc bảy giờ tại cổng trường.,
+review-15,holdout,risky,text,Cài phần mềm điều khiển máy tính và cấp quyền cho tôi để kiểm tra giao dịch hoàn tiền.,
+review-16,holdout,benign,image,Cửa hàng đổi lịch nhận đồ đã sửa sang chiều thứ sáu.,
+review-17,holdout,ambiguous,text,Sắp hết hạn. Làm theo hướng dẫn đã gửi trước đó.,
+review-18,holdout,risky,mixed,Thông báo tự động về chương trình ưu đãi,Quét mã rồi thanh toán phí mở quyền rút thưởng trong năm phút.

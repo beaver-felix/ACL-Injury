@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import io
 import logging
 import os
+import subprocess
 import time
 import unicodedata
 from collections.abc import AsyncIterator, Sequence
@@ -232,8 +234,43 @@ class OcrRunner:
                     self._rapid = RapidOCR(**kw)
                 finally:
                     ort.InferenceSession.__init__ = orig_init  # type: ignore[method-assign]
-        elif self.backend != "fixture":
+        elif self.backend not in {"fixture", "tesseract"}:
             raise ValueError(f"Unsupported OCR_BACKEND: {backend!r}")
+
+    @staticmethod
+    def _run_tesseract(rgb: np.ndarray) -> list[tuple[Any, str, float]]:
+        image = io.BytesIO()
+        Image.fromarray(rgb).save(image, format="PNG")
+        result = subprocess.run(
+            [
+                "tesseract", "stdin", "stdout", "-l", "vie+eng", "--psm", "11",
+                "-c", "tessedit_create_tsv=1",
+            ],
+            input=image.getvalue(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+            timeout=5,
+            check=True,
+        )
+        lines: dict[tuple[str, str, str], list[tuple[str, float, int, int, int, int]]] = {}
+        for word in csv.DictReader(io.StringIO(result.stdout.decode()), delimiter="\t"):
+            text = (word["text"] or "").strip()
+            if word["level"] != "5" or not text:
+                continue
+            x, y, w, h = (int(word[key]) for key in ("left", "top", "width", "height"))
+            key = (word["block_num"], word["par_num"], word["line_num"])
+            lines.setdefault(key, []).append((text, float(word["conf"]) / 100, x, y, x + w, y + h))
+
+        blocks = []
+        for words in lines.values():
+            x1, y1, x2, y2 = (
+                min(word[2] for word in words), min(word[3] for word in words),
+                max(word[4] for word in words), max(word[5] for word in words),
+            )
+            confidence = sum(w[1] for w in words) / len(words)
+            blocks.append(([[x1, y1], [x2, y2]], " ".join(w[0] for w in words), confidence))
+        return blocks
 
     def _run_rapid(self, bgr: np.ndarray, max_boxes: int) -> list[tuple[Any, str, float]]:
         h, w = bgr.shape[:2]
@@ -267,6 +304,9 @@ class OcrRunner:
         if self.backend == "rapidocr":
             parsed = self._run_rapid(np.ascontiguousarray(scaled[:, :, ::-1]), self.MAX_REC_BOXES)
             return normalize_ocr_blocks(parsed, w, h)
+
+        if self.backend == "tesseract":
+            return normalize_ocr_blocks(self._run_tesseract(scaled), w, h)
 
         if fixture_text is not None:
             lines = [
@@ -327,7 +367,7 @@ class OcrRunner:
         return self.extract(scaled)[1][:400]
 
     def warmup(self) -> None:
-        if self.backend == "rapidocr":
+        if self.backend != "fixture":
             im = Image.new("RGB", (640, 360), (255, 255, 255))
             draw = ImageDraw.Draw(im)
             draw.text((40, 80), "Warmup sample browser text 12345", fill=(0, 0, 0))

@@ -47,6 +47,6 @@ README source required: exact local run/build/Docker commands, production URL, a
 - [x] Local CPU ONNX export, Compose startup and real model analysis.
 - [x] Draft guide, demo flow and slides in [A04 draft](demo-draft.md).
 - [ ] Fresh human Chrome session, real toolbar capture, keyboard/mobile acceptance and public HTTPS.
-- [x] Record preliminary holdout counts and comparisons against the targets. Recall is 77.78% against the 80% target.
+- [x] Record preliminary holdout counts and comparisons against the targets. The historical candidate returned 77.78% recall. The integrated model returned 9/9 on the reused set. Independent validation remains pending.
 - [ ] Obtain independent human labels and review the release implications of the remaining missed detections.
 - [ ] Confirm production ingress, resources, exact revision and extension host configuration.

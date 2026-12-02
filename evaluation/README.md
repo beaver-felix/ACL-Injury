@@ -65,3 +65,28 @@ The follow-up changed the credential-handover cue and short generic-status handl
 | Lexical baseline with transcript | 7 / 1 / 2 / 5 | 87.50% | 77.78% | 82.35% | 16.67% | 0% | — |
 
 All 18 responses passed the full response schema. Recall remained one flagged case short of the 80% target. Two ambiguous cases returned LOW and one returned UNKNOWN. This benchmark uses AI-generated labels without independent human review. Differences between the two preliminary runs are descriptive because the datasets differ. The raw sanitized [results](final-preliminary-results.json) retain the IDs, labels, predictions, HTTP status, timing and validity. Inference mode was model for all 18 valid responses.
+
+## Upstream model switch comparison
+
+The merge at `eecca492398971c48634819be6d7565e812bfe4a` integrated upstream GLiClass multilingual and SigLIP 2. The pinned FP32 [bundle manifest](upstream-model-bundle.json) records the model revisions, preprocessing identity and hashes. Tesseract and the original lexical baseline stayed in place. The gateway uses fresh-session thresholds of 0.64 for MEDIUM and 0.78 for HIGH. The actual browser flow and comparison both used real ONNX inference. The benchmark uses the same 18 previously exposed cases and frozen PNGs as the second preliminary run, with the same CPU host and metric definitions. The labels were AI-generated and have no independent human annotation.
+
+| Pipeline on the same 18 cases | TP / FP / FN / TN | Precision | Recall | F1 | FPR | Abstention | Median / p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Historical MiniLM / CLIP | 7 / 0 / 2 / 6 | 100% | 77.78% | 87.50% | 0% | 5.56% | 266.81 / 438.92 ms |
+| Integrated GLiClass / SigLIP 2 before follow-up | 9 / 1 / 0 / 5 | 90% | 100% | 94.74% | 16.67% | 0% | 505.46 / 638.38 ms |
+| Integrated GLiClass / SigLIP 2 with evidence fixes | 9 / 1 / 0 / 5 | 90% | 100% | 94.74% | 16.67% | 5.56% | 480.65 / 777.03 ms |
+| Lexical baseline with transcript | 7 / 1 / 2 / 5 | 87.50% | 77.78% | 82.35% | 16.67% | 0% | — |
+
+All 18 final responses passed the full schema. The remaining benign false positive was a longer protective warning. Of the three ambiguous cases, one returned UNKNOWN and two returned LOW. The follow-up rejected a generic notice as insufficient evidence and fixed a short OTP safety reminder on dev. Final dev TP/FP/FN/TN was 6/0/0/4 and both ambiguous dev cases returned UNKNOWN. A model-quality claim outside this reused synthetic set still requires an independently reviewed fresh dataset.
+
+[Initial matched results](upstream-comparison-results.json) · [Final matched results](upstream-regression-results.json) · [Initial code and case checksums](upstream-comparison.sha256) · [Final checksums](upstream-regression.sha256)
+
+Reproduce the final controlled comparison after exporting the pinned bundle, starting Compose, and checking the frozen source and fixture hashes.
+
+```bash
+sha256sum -c evaluation/upstream-regression.sha256
+vision-api/inference/.venv/bin/python evaluation/run.py \
+  --split holdout --cases evaluation/final-preliminary-holdout.csv \
+  --images-dir evaluation/fixtures/final-preliminary \
+  --output /tmp/scamlens-upstream-regression.json
+```

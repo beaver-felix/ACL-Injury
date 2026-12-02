@@ -45,7 +45,7 @@ Original baseline and verified remote main: `f79e3b64cf8968ec78f1d81575fe38b1431
 | C01 | VERIFIED | Real text, image and mixed ONNX inference. No generative agent or URL fetching. Fixture sidecar tests and gateway race tests passed. |
 | C02 | VERIFIED | Unavailable inference surfaces an error with unknown UI state. Insufficient evidence returns unknown. Twelve dev cases and lexical baseline executed. |
 | C03 | PARTIAL | Thirty split cases and artifact hashes. No independent labeling. Dev checks include benign OTP warning and image-only blank returns UNKNOWN in holdout. |
-| C04 | VERIFIED | Revised preliminary protocol, two frozen fresh evaluations. Latest recall 77.78% missed the 80% target. FPR, schema validity and latency met their targets. Independent human labeling remains pending. |
+| C04 | VERIFIED | Revised preliminary protocol, two frozen fresh evaluations. The older preliminary run missed its recall target. The integrated model meets the targets on the reused synthetic comparison, with limits below. Independent human labeling remains pending. |
 
 These statuses record local evidence and outstanding criteria. Member B controls acceptance and post-merge validation.
 
@@ -63,7 +63,7 @@ These statuses record local evidence and outstanding criteria. Member B controls
 
 The extension asks before uploading a locally reviewed capture or pasted text. It has no broad page permissions, and only injects the guard into an opted-in active tab. It never automatically replays a held operation. Control-plane credentials remain in the backend, and legacy default admin credentials are rejected. Gateway and inference are private in Compose; the HMAC secret is required. Raw images are held in memory, and gateway stream state can retain scrubbed evidence excerpts briefly. The proxy and gateway bound request size and concurrency. Production ingress, HTTPS, rate policy and a fresh browser profile still need an external run.
 
-Dev investigation found both weak classification on a clean risky transcript and elevated risk on a benign OCR transcript. See the evaluation report. The next candidate needs targeted text-head and OCR validation on dev before freezing a fresh independently labeled holdout. Member B should review the abstention policy, public ingress, Chrome toolbar capture and guard behavior, anonymous demo load, deployment resources and the model-quality gate. The release remains on the local branch pending these gates.
+Dev investigation found both weak classification on a clean risky transcript and elevated risk on a benign OCR transcript. See the evaluation report. The next candidate needs targeted text-head and OCR validation on dev before freezing a fresh independently labeled holdout. Member B should review the abstention policy, public ingress, Chrome toolbar capture and guard behavior, anonymous demo load, deployment resources and the model-quality gate. The original candidate was submitted in PR #3. See the upstream merge section for current evidence.
 
 A05/A06 cover final guide/slides and independent walkthrough. B05/B06 cover release freeze, source package, submission and operations. C05/C06 cover final video and independent release AI/video verification.
 
@@ -95,3 +95,25 @@ The pre-integration feature and remote feature were at `d2f63b17ce578e81c681df9d
 | Inference | Upstream uses natural text for GLiClass, contextual block promotion, SigLIP 2 crop scoring and QR corroboration. Feature includes text-only WS, Tesseract, fixture opt-in and grounded credential signals. | Requires adaptation. Preserve both transports and cues. Use pinned SigLIP image normalization, observed OCR evidence and separate page/crop scoring. |
 | Gateway | Upstream adds host prior, scoped region flags and fresh thresholds 0.64/0.78. Feature adds exact-input dedup, UNKNOWN and authenticated isolation. | Regression risk. Limit trusted context to below the warning threshold, require grounding, separate displayed result from EMA, and isolate cache by live sidecar connection and hostname. |
 | Tests | Upstream gateway tests auto-merge. Earlier region fixture expected that an ad crop would elevate whole-page scores. | Requires adaptation. Retain scoped directive checks and verify page scores remain separate. Added cache and model integrity regressions. |
+
+### Integration review findings and verification
+
+This is an implementation-assisted self-review of the consolidated diff against `03c5071`.
+
+| Priority | Location | Root cause and impact | Resolution |
+|---|---|---|---|
+| P0 | `vision-api/inference/model_bundle.py:40` and `app.py` session initialization | Shared filenames and a generic marker could load old ONNX models with a new tokenizer policy. Incorrect scoring was possible even with a healthy sidecar. | New pinned and hashed bundle; FP32 checks; strict ONNX signatures. Missing, legacy and mutated bundles fail to load. |
+| P1 | `vision-api/main.go:1273` and `:1315` | Reconnected inference and scoped ad warnings could mix cached decisions with page state. A client region hint could be mistaken for observed text. | Cache binds the live inference connection and context, stores final display data separately from EMA and uses observed evidence. Reconnect, hostname and scoped dedup paths tested. |
+| P1 | `vision-api/main.go:471` and `chrome-ext/scan.js:77` | Host context is self-reported. Restoring automatic collection or allowing trusted domains to suppress actionable scores would weaken privacy or warning behavior. | Captured host requires separate opt-in. Host data is not fetched. Trusted domains affect only below-warning scores. |
+| P1 | `vision-api/inference/app.py:526` | A high model score could cause a warning on a generic notice or a standalone OTP safety reminder. | Add narrow abstention independent of the model score. Tests cover short notices, protective language, and a separate affirmative request. A longer benign caution still false-flags in the matched set. |
+| P1 | `chrome-ext/content.js:30` | A permit could be reused for a changed submitter or form action. | Match the same submitter and exact local destination. Browser test changes destination and verifies a new confirmation, no replay, and no form value in the outbound message. |
+| P1 | `backend/main.go:627` | Oversized requests on the demo proxy could become generic 503 failures. | Return 413 for known length and streaming size errors. Verified with a regression test. |
+
+- PASS Go race and vet in both modules, 11 root tests, six contract schemas, documentation, JS and Bash syntax, Compose config and whitespace. PASS Ruff and 13 Python sidecar tests.
+- PASS Docker build for all three services, CPU Compose warmup and conditional fixture smoke with auth, token verification and test-only ONNX. The actual bundle is about 1.51 GB on disk. The sidecar used 1.943 GiB after warmup at one local observation. The configured container limit is 5 GiB. GPU and production hosting are unverified.
+- PASS ZIP download/load, consent, crop-only upload, no default hostname, and actual ONNX text/image rendering in Chromium. Synthetic guard messaging covers same-page destination changes and one explicit submit. Toolbar screenshot and hostname toggle on real Chrome remain manual.
+- The [matched C04 comparison](../../evaluation/README.md) retained the old results. Final recall 100% on 9 risky cases, FPR 16.67% on 6 benign cases, one UNKNOWN among 18, p95 777.03 ms, and 18/18 schema-valid. This is a regression on previously exposed synthetic cases. Independent data remains pending.
+
+No known locally actionable P0 or P1 implementation finding remains. Member B should review broader model false positives and abstention, real Chrome active-tab capture and host consent, public HTTPS/package configuration, and CPU capacity under representative traffic.
+
+The two-parent merge is `eecca492398971c48634819be6d7565e812bfe4a`. The subsequent evidence and guard regression fix is `3019d8167167d9c6762af59be75afd718f7161ca`. The consolidated destination remains [PR #3](https://github.com/beaver-felix/ACL-Injury/pull/3).

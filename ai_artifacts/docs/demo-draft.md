@@ -8,7 +8,7 @@ Mở demo local tại `http://127.0.0.1:8081/`. Chọn ba ca tổng hợp từ t
 2. Quy trình nhận diện, dừng và xác minh qua kênh chính thức.
 3. Một giao diện chung cho Chrome và web.
 4. Kiến trúc Go control plane, gateway và ONNX sidecar.
-5. Vai trò RapidOCR, MiniLM, CLIP và chính sách bằng chứng.
+5. Vai trò Tesseract, GLiClass, SigLIP 2 và chính sách bằng chứng.
 6. Kết quả holdout trong báo cáo đánh giá, với cỡ mẫu và phạm vi tổng hợp.
 7. Quyền activeTab, crop, đồng ý gửi, dữ liệu tối thiểu.
 8. Hạn chế tiếng Việt OCR, hiệu năng và kiểm tra trước phát hành.

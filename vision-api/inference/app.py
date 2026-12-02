@@ -112,8 +112,10 @@ _OWN_CHANNEL = re.compile(
 _SENSITIVE_INSTRUCTION = re.compile(
     r"\b(?:gui|doc|chia se|nhap|dien|cung cap|chuyen tiep) (?:lai |ngay )?"
     rf"(?:{_CODE}|mat khau|thong tin the|can cuoc|ma)\b"
-    r"|\b(?:cai|tai) (?:app|ung dung|ban cap nhat|tep)\b"
-    r"|\b(?:chuyen tien|chuyen khoan|tra tien|thanh toan|nap tien|ung tien|dat coc|"
+    r"|\b(?:cai(?: dat)?|tai(?: xuong)?) (?:app|ung dung|ban cap nhat|tep)\b"
+    r"|\b(?:bam|mo|truy cap) (?:vao )?(?:link|lien ket|duong dan)\b"
+    r"|\b(?:gui tien|chuyen tien|chuyen phi|chuyen khoan|tra tien|"
+    r"thanh toan|nap tien|ung tien|dat coc|"
     r"quyet toan|nop (?:tien|hoc phi|phi)|dong phi|dong tien|dieu khien|quet ma)\b"
 )
 _PAST_TRANSFER = re.compile(r"\b(?:da|vua) chuyen khoan\b")

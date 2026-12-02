@@ -35,3 +35,7 @@ Owner opens dedicated `contract/<short-name>` PR or an explicit B-authorized cha
 
 ## Daily review
 At planned daily gate (existing backlog times), B uses template appended to `sprints/daily-log.md`; verify gate against integrated SHA and deployment evidence. 10–15 min sync target; if fail, next action + owner; no speculative Done. A/C only supply PR reports. Avoid adding scope after G3/G4; P1 deferred when P0 blocked. On 02/12 freeze and on 03/12 external verify as specified. Record actual status, not planned achievements.
+
+## Temporary consolidated mission — 2026-12-02
+
+Member B authorizes consolidated IMPLEMENTATION on `feat/mvp-integration` for A00–A04, B00–B04 and C00–C04 only. Cross-lane edits, coordinated contract changes, sequential cards and local checkpoint commits are authorized. One final PR after verification. B reviews and decides integration. Record unresolved criteria and manual acceptance in mvp-integration-report.md.

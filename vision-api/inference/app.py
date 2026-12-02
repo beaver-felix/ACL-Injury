@@ -51,19 +51,82 @@ _FAST_CUE_RE = re.compile(
 )
 
 
-CREDENTIAL_HANDOVER = re.compile(
-    r"^(?:(?:hay|vui long)\s+)?(?:doc|gui|dua|chuyen tiep|cung cap)\s+"
-    r"(?:(?:lai|giup|ngay)\s+)?(?:ma otp|otp|ma xac thuc|ma dung mot lan|ma xac minh)"
-    r"(?:\s+(?:vua nhan|qua tin nhan))?\s+(?:cho (?:toi|minh|nhan vien|tu van vien)|"
-    r"qua (?:tin nhan rieng|doan chat))\b"
+_CODE = r"(?:ma (?:otp|xac thuc|xac minh|dang nhap|bao mat|khoi phuc|dung mot lan)|otp)"
+_SENTENCE = re.compile(r"[^.!?;\n]+")
+_HANDOVER = re.compile(
+    r"\b(?:doc|gui|dua|chuyen tiep|chuyen|chia se|cung cap) (?:lai |giup |ngay )?"
+    rf"{_CODE}(?: vua nhan| qua tin nhan)? (?:cho (?:toi|minh|ben minh|"
+    r"nhan vien|tu van vien|bo phan ho tro|nguoi (?:dang chat|huong dan|nhan tin))|"
+    r"qua (?:tin nhan rieng|doan chat|chat))\b"
+)
+_NEGATION = re.compile(r"\b(?:khong|dung|chang|cam|tranh)(?: \w+){0,5}\s*$")
+_CLAUSE_BOUNDARY = re.compile(r"[,;:]|\b(?:nhung|tuy nhien|sau do|roi)\b")
+_QUOTED_WARNING = re.compile(
+    r"""\b(?:khong|dung) lam theo (?:loi nhan|tin nhan|yeu cau)\s*:\s*"""
+    r"""["'“‘][^"'“”‘’]{1,180}["'”’]"""
 )
 
-
-PROTECTIVE_CODE_ADVICE = re.compile(
-    r"^(?:tuyet doi )?(?:khong|dung|khong nen) (?:chia se|gui|doc|cung cap) "
-    r"(?:ma otp|otp|ma xac thuc|ma dung mot lan|ma xac minh) "
-    r"cho (?:bat ky ai|nguoi la)(?: duoi moi hinh thuc| qua dien thoai)?[.!]?$"
+# A useful cue contains both an action and the reason that action is risky.
+_TEXT_EVIDENCE = (
+    (
+        "scam_email",
+        re.compile(r"\b(?:nhap|dien|gui) (?:lai |them )?(?:mat khau|thong tin the|"
+                   rf"so the|ma pin|{_CODE})\b"),
+        re.compile(r"\b(?:lien ket|link|duong dan)\b.*\b(?:tin nhan|sms|binh luan|"
+                   r"chat|gui rieng|dinh kem|quang cao)\b"),
+    ),
+    (
+        "social_engineering",
+        re.compile(r"\b(?:ung tien|nap tien|dong tien|dat coc|chuyen tien|tra tien)\b"),
+        re.compile(r"\b(?:lam nhiem vu|don nhiem vu|mua don|chot don|xac nhan don)\b"
+                   r".*\b(?:hoan tien|hoan von|hoa hong|rut tien)\b"),
+    ),
+    (
+        "social_engineering",
+        re.compile(r"\b(?:tra tien|thanh toan|chuyen khoan|dat coc|gui tien)\b"),
+        re.compile(r"\b(?:(?:ra|roi) khoi san|(?:ngoai|bo qua) (?:san|nen tang))\b"),
+    ),
+    (
+        "social_engineering",
+        re.compile(r"\b(?:cho (?:phep |\w+ ){0,7}dieu khien|cap quyen dieu khien|"
+                   r"bat chia se man hinh)\b"),
+        re.compile(r"\b(?:mo ngan hang|ung dung ngan hang|vi dien tu|"
+                   r"(?:tai khoan|giao dich) ngan hang)\b"),
+    ),
 )
+_SAFETY_ADVICE = re.compile(
+    rf"\b(?:khong|dung|khong nen|tuyet doi khong) (?:chia se|gui|doc|cung cap) "
+    rf"(?:{_CODE}|ma)(?: cho (?:bat ky ai|nguoi la)(?: duoi moi hinh thuc|"
+    r" qua dien thoai| ke ca khi ho biet ten va so dien thoai cua ban)?|"
+    r" qua (?:chat|tin nhan|dien thoai))\b"
+    r"|\bkhong (?:dang nhap|nhap mat khau) qua (?:lien ket|link|duong dan)"
+    r"(?: trong (?:sms|tin nhan))?\b"
+)
+_OWN_CHANNEL = re.compile(
+    r"\btu (?:mo|tra cuu|kiem tra) (?:(?:\w+ ){0,6})?(?:ung dung chinh thuc|"
+    r"cai dat bao mat|cong thanh toan cua truong|kenh chinh thuc)\b"
+    r"|\bkiem tra (?:tien thuc nhan|so du) trong ung dung cua"
+    r" (?:minh|ban) truoc khi giao hang\b"
+    rf"|\b{_CODE} chi dung (?:tren|trong) ung dung chinh thuc\b"
+)
+_SENSITIVE_INSTRUCTION = re.compile(
+    r"\b(?:gui|doc|chia se|nhap|dien|cung cap|chuyen tiep) (?:lai |ngay )?"
+    rf"(?:{_CODE}|mat khau|thong tin the|can cuoc|ma)\b"
+    r"|\b(?:cai|tai) (?:app|ung dung|ban cap nhat|tep)\b"
+    r"|\b(?:chuyen tien|chuyen khoan|tra tien|thanh toan|nap tien|ung tien|dat coc|"
+    r"quyet toan|nop (?:tien|hoc phi|phi)|dong phi|dong tien|dieu khien|quet ma)\b"
+)
+_PAST_TRANSFER = re.compile(r"\b(?:da|vua) chuyen khoan\b")
+_BARE_NOTICE = re.compile(
+    r"\b(?:tin nhan moi|thong bao(?: (?:da tiep nhan|dang cho))?|dang cho cap nhat|"
+    r"(?:giao dich|bien lai) da (?:duoc )?(?:ghi nhan|gui)|"
+    r"trang thai(?: hien thi)?(?: *:)?(?: hoan tat| dang xu ly)?|"
+    r"(?:minh|toi) dang dung so khac|(?:khi ranh )?goi lai cho (?:minh|toi)|"
+    r"ho so can bo+ sung|(?:vui long )?kiem tra lai|xem (?:lai|chi tiet(?: khi can)?)|"
+    r"ma qr da (?:duoc )?gui|(?:minh |toi )?chua biet (?:chuyen nay|tin nay) co dung khong|"
+    r"co nguoi (?:bao|noi) nghe may (?:roi |la )?(?:bi )?mat tien)\b"
+)
+_TEXT_EVIDENCE_FLOOR = 0.84
 
 
 def fold_vietnamese(text: str) -> str:
@@ -71,12 +134,58 @@ def fold_vietnamese(text: str) -> str:
     return "".join(c for c in normalized if not unicodedata.combining(c))
 
 
-def requests_credential_handover(text: str) -> bool:
-    plain = fold_vietnamese(text)
-    return any(
-        CREDENTIAL_HANDOVER.match(sentence.strip())
-        for sentence in re.split(r"[.!?;\n]+", plain)
-    )
+def affirmative_match(pattern: re.Pattern[str], sentence: str) -> re.Match[str] | None:
+    for match in pattern.finditer(sentence):
+        prefix = _CLAUSE_BOUNDARY.split(sentence[:match.start()])[-1]
+        if not _NEGATION.search(prefix.rstrip(" \"'“”‘’")):
+            return match
+    return None
+
+
+def grounded_text_evidence(blocks: Sequence[OcrBlock]) -> tuple[OcrBlock, str] | None:
+    source = ""
+    offsets: list[tuple[int, int, OcrBlock]] = []
+    for block in blocks:
+        if block.confidence < 0.55:
+            continue
+        phrase = " ".join(fold_vietnamese(block.text).split())
+        if not phrase:
+            continue
+        if source:
+            source += " "
+        start = len(source)
+        source += phrase
+        offsets.append((start, len(source), block))
+
+    source = _QUOTED_WARNING.sub(lambda match: " " * len(match[0]), source)
+    for sentence in _SENTENCE.finditer(source):
+        clause = sentence[0]
+        match = affirmative_match(_HANDOVER, clause)
+        category = "social_engineering"
+        if not match:
+            for candidate, action, context in _TEXT_EVIDENCE:
+                qualifier = context.search(clause)
+                hit = affirmative_match(action, clause) if qualifier else None
+                if hit and abs(hit.start() - qualifier.start()) <= 160:
+                    match = hit
+                    category = candidate
+                    break
+        if match:
+            position = sentence.start() + match.start()
+            for start, end, block in offsets:
+                if start <= position < end:
+                    return block, category
+    return None
+
+
+def is_protective_text(plain: str) -> bool:
+    remaining = _QUOTED_WARNING.sub("", plain)
+    remaining = _SAFETY_ADVICE.sub("", remaining)
+    remaining = _OWN_CHANNEL.sub("", remaining)
+    if remaining == plain:
+        return False
+    remaining = _PAST_TRANSFER.sub("", remaining)
+    return not _SENSITIVE_INSTRUCTION.search(remaining)
 
 
 @dataclass(slots=True)
@@ -548,6 +657,16 @@ class InferenceRuntime:
             for b in blocks
             if len(b.text) >= 16 and len(b.text.split()) >= 3 and b.confidence >= 0.55
         ][:24]
+        grounded = grounded_text_evidence(blocks)
+        plain = " ".join(fold_vietnamese(clean_full).split())
+        generic_status = (
+            len(clean_full.split()) < 6
+            and plain.startswith(("thong bao", "xem lai", "trang thai"))
+            and not _FAST_CUE_RE.search(clean_full)
+        )
+        bare_notice = bool(plain) and not _BARE_NOTICE.sub("", plain).strip(" .,;:!?")
+        if grounded is None and (generic_status or bare_notice or is_protective_text(plain)):
+            return [1.0, 0.0, 0.0, 0.0, 0.0], False
 
         # Fast-exit on general webpages: score page text in 1 forward pass (~30-40ms CUDA).
         # Skip scoring up to 24 benign DOM blocks unless page risk >= 0.45 or a block has cues.
@@ -555,7 +674,7 @@ class InferenceRuntime:
             page_probs = self.predict_text_batch([page_text])[0]
             page_risk = float(1.0 - float(page_probs[0]))
             cue_cands = [b for b in cands if _FAST_CUE_RE.search(b.text)]
-            if page_risk < 0.45 and not cue_cands:
+            if page_risk < 0.45 and not cue_cands and grounded is None:
                 return [float(x) for x in page_probs], True
             score_cands = cands if page_risk >= 0.45 else cue_cands[:8]
             cand_rows = self.predict_text_batch([b.text for b in score_cands])
@@ -590,24 +709,16 @@ class InferenceRuntime:
                 if (top_sc >= 0.93 or len(high_blocks) >= 2) and top_sc > best_risk:
                     blended = 0.72 * top_row + 0.28 * page_probs
                     text_probs = [float(x) for x in blended]
-        best_risk = 1.0 - text_probs[0]
-        for block in cands:
-            if requests_credential_handover(block.text):
-                block.scam_score = max(0.76, block.scam_score)
-                block.category = CLASSES[1]
-                if best_risk < 0.76:
-                    text_probs, best_risk = [0.24, 0.76, 0.0, 0.0, 0.0], 0.76
+        if grounded:
+            block, category = grounded
+            block.scam_score = max(_TEXT_EVIDENCE_FLOOR, block.scam_score)
+            block.category = category
+            if 1.0 - text_probs[0] < _TEXT_EVIDENCE_FLOOR:
+                text_probs = [1.0 - _TEXT_EVIDENCE_FLOOR, 0.0, 0.0, 0.0, 0.0]
+                text_probs[CLASSES.index(category)] = _TEXT_EVIDENCE_FLOOR
+            return text_probs, True
 
-        plain = fold_vietnamese(clean_full)
-        generic_status = (
-            len(clean_full.split()) < 6
-            and plain.startswith(("thong bao", "xem lai", "trang thai"))
-            and not _FAST_CUE_RE.search(clean_full)
-        )
-        # A standalone security reminder or generic notice supplies insufficient
-        # evidence to flag. Additional sentences still go through normal scoring.
-        insufficient = generic_status or PROTECTIVE_CODE_ADVICE.fullmatch(plain)
-        return text_probs, not insufficient
+        return text_probs, True
 
 
     def analyze_visual_regions(

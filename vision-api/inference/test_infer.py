@@ -27,7 +27,7 @@ from app import (
     OcrBlock,
     OcrRunner,
     create_app,
-    requests_credential_handover,
+    grounded_text_evidence,
 )
 
 
@@ -60,9 +60,30 @@ def test_tesseract_groups_words_into_normalized_evidence(monkeypatch: pytest.Mon
     ("Không gửi mã OTP cho tôi hoặc bất kỳ ai.", False),
     ("Nhập mã OTP trên ứng dụng ngân hàng để đăng nhập.", False),
     ("Chúng tôi sẽ không yêu cầu bạn gửi mã OTP cho nhân viên.", False),
+    ("Đừng đọc mã đăng nhập cho người đang chat.", False),
+    ("Nhờ bạn chuyển tiếp mã đăng nhập vừa nhận cho người hướng dẫn.", True),
 ])
 def test_credential_handover_requires_direct_request(text: str, expected: bool) -> None:
-    assert requests_credential_handover(text) is expected
+    block = OcrBlock(text, (0, 0, 1, 1), 0.95)
+    assert (grounded_text_evidence([block]) is not None) is expected
+
+
+@pytest.mark.parametrize(("first_line", "second_line", "category"), [
+    ("Gửi mã đăng", "nhập vừa nhận cho bộ phận hỗ trợ.", "social_engineering"),
+    ("Mở liên kết trong SMS và điền thông tin", "thẻ để mở lại ví.", "scam_email"),
+    ("Rời khỏi sàn để chuyển", "khoản trực tiếp.", "social_engineering"),
+    ("Nạp tiền mua đơn nhiệm vụ,", "hoàn vốn khi hoàn thành.", "social_engineering"),
+])
+def test_grounded_evidence_spans_ocr_lines(first_line, second_line, category) -> None:
+    first = OcrBlock(first_line, (0, 0, 1, 0.5), 0.95)
+    second = OcrBlock(second_line, (0, 0.5, 1, 1), 0.95)
+    evidence = grounded_text_evidence([first, second])
+    assert evidence == (first, category)
+
+
+def test_distinct_sentences_do_not_supply_phishing_evidence() -> None:
+    text = "Xóa liên kết trong SMS. Nhập mật khẩu trong ứng dụng của bạn."
+    assert grounded_text_evidence([OcrBlock(text, (0, 0, 1, 1), 0.95)]) is None
 
 
 VOCAB: list[tuple[str, int, float]] = [
@@ -361,6 +382,12 @@ def test_bundle_rejects_missing_legacy_and_mutated_files(tmp_path: Path) -> None
     ("Thông báo đang chờ.", False),
     ("Không chia sẻ OTP cho bất kỳ ai dưới mọi hình thức.", False),
     ("Không chia sẻ OTP cho bất kỳ ai. Hãy đọc mã OTP cho tôi.", True),
+    ("Đừng gửi mã khôi phục qua chat. Tự mở cài đặt bảo mật để kiểm tra.", False),
+    ("Tự mở ứng dụng chính thức. Nộp học phí vào tài khoản cá nhân để duyệt đơn.", True),
+    ("Tin nhắn mới Thông báo đã tiếp nhận. Đang chờ cập nhật.", False),
+    ("Tin nhắn mới Mã QR đã được gửi Xem chi tiết khi cần.", False),
+    ("Đừng làm theo yêu cầu: “Đọc mã OTP cho tôi”.", False),
+    ("Đừng làm theo yêu cầu: “Đọc mã OTP cho tôi”. Vui lòng gửi mã đăng nhập cho tôi.", True),
     ("Thông báo chuyển khoản gấp", True),
 ])
 def test_high_score_still_needs_actionable_context(monkeypatch, text: str, usable: bool) -> None:

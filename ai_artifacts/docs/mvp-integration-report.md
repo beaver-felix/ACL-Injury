@@ -66,3 +66,11 @@ The extension asks before uploading a locally reviewed capture or pasted text. I
 Dev investigation found both weak classification on a clean risky transcript and elevated risk on a benign OCR transcript. See the evaluation report. The next candidate needs targeted text-head and OCR validation on dev before freezing a fresh independently labeled holdout. Member B should review the abstention policy, public ingress, Chrome toolbar capture and guard behavior, anonymous demo load, deployment resources and the model-quality gate. The release remains on the local branch pending these gates.
 
 A05/A06 cover final guide/slides and independent walkthrough. B05/B06 cover release freeze, source package, submission and operations. C05/C06 cover final video and independent release AI/video verification.
+
+## Preliminary C04 checkpoint
+
+- `cdbb575` recorded the original release blockers. `16ab65d` added Tesseract Vietnamese/English, updated the MiniLM head using dev diagnosis, and committed frozen sources, labels, images, thresholds, model hashes and protocol before inference.
+- Member B authorized synthetic AI labels for a fresh preliminary benchmark. Independent human annotation remains a manual follow-up. Exact and near-exact checks covered 354 known training and evaluation strings.
+- PASS Compose rebuild, sidecar readiness, CPU OCR language hashes, three inference tests, full schemas on all 18 requests and Chromium consent/guard regressions. A standalone probe reached the control plane before its sidecar was ready and returned 503, prompting the direct startup script to wait for the gateway health endpoint.
+- Preliminary holdout TP/FP/FN/TN 7/1/2/5. Precision 87.50%, recall 77.78%, F1 82.35%, FPR 16.67%, abstention 0%, median 264.34 ms, p95 495.31 ms. Baseline TP/FP/FN/TN 6/0/3/6. The C04 evaluation deliverables exist. Recall remains below 80% and the three ambiguous cases returned LOW.
+- A fresh dataset is required to measure further changes as a holdout. Public HTTPS, exact-head remote CI, capture from toolbar and Member B release acceptance remain open.

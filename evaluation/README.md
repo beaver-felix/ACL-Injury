@@ -41,3 +41,16 @@ vision-api/inference/.venv/bin/python evaluation/run.py \
   --font /usr/share/fonts/noto/NotoSans-Regular.ttf \
   --output /tmp/scamlens-reviewed-holdout.json
 ```
+
+## Preliminary benchmark authorized by Member B
+
+The development-only OCR and MiniLM changes were frozen at `16ab65df8175f76cf15bc43561ef70d32029c95f`. On 12 dev cases, TP/FP/FN/TN changed from 5/1/1/3 to 5/0/1/4. The missed risky case changed from d06 to d04. The second candidate's dev recall was 83.33%, FPR 0%, p95 415.26 ms and schema-valid rate 100%.
+
+The preliminary holdout was run once on that checkpoint. The 18 labels are AI-generated synthetic ground truth and have no independent human annotation. The results cover these examples only.
+
+| Method | TP / FP / FN / TN | Precision | Recall | F1 | FPR | Abstention | Median / p95 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| ONNX + Tesseract + gateway | 7 / 1 / 2 / 5 | 87.50% | 77.78% | 82.35% | 16.67% | 0% | 264.34 / 495.31 ms |
+| Lexical baseline with transcript | 6 / 0 / 3 / 6 | 100% | 66.67% | 80.00% | 0% | 0% | — |
+
+All 18 requests passed the full response schema. FPR, schema validity and p95 met the targets. Recall missed 80% by one flagged case. All three ambiguous cases returned LOW. The two datasets differ, so changes from the original holdout are descriptive only. See the [frozen protocol](preliminary-protocol.md), [CSV](preliminary-holdout.csv), and [case results](preliminary-results.json).

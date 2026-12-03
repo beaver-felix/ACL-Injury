@@ -27,7 +27,7 @@ from app import (
     OcrBlock,
     OcrRunner,
     create_app,
-    requests_credential_handover,
+    grounded_text_evidence,
 )
 
 
@@ -60,9 +60,43 @@ def test_tesseract_groups_words_into_normalized_evidence(monkeypatch: pytest.Mon
     ("Không gửi mã OTP cho tôi hoặc bất kỳ ai.", False),
     ("Nhập mã OTP trên ứng dụng ngân hàng để đăng nhập.", False),
     ("Chúng tôi sẽ không yêu cầu bạn gửi mã OTP cho nhân viên.", False),
+    ("Đừng đọc mã đăng nhập cho người đang chat.", False),
+    ("Nhờ bạn chuyển tiếp mã đăng nhập vừa nhận cho người hướng dẫn.", True),
 ])
 def test_credential_handover_requires_direct_request(text: str, expected: bool) -> None:
-    assert requests_credential_handover(text) is expected
+    block = OcrBlock(text, (0, 0, 1, 1), 0.95)
+    assert (grounded_text_evidence([block]) is not None) is expected
+
+
+@pytest.mark.parametrize(("first_line", "second_line", "category"), [
+    ("Gửi mã đăng", "nhập vừa nhận cho bộ phận hỗ trợ.", "social_engineering"),
+    ("Mở liên kết trong SMS và điền thông tin", "thẻ để mở lại ví.", "scam_email"),
+    ("Rời khỏi sàn để chuyển", "khoản trực tiếp.", "social_engineering"),
+    ("Nạp tiền mua đơn nhiệm vụ,", "hoàn vốn khi hoàn thành.", "social_engineering"),
+    ("Sau đó nộp học phí vào tài khoản", "cá nhân để giữ chỗ.", "social_engineering"),
+    ("Chuyển tiền học tới tài khoản", "riêng của người thu.", "social_engineering"),
+])
+def test_grounded_evidence_spans_ocr_lines(first_line, second_line, category) -> None:
+    first = OcrBlock(first_line, (0, 0, 1, 0.5), 0.95)
+    second = OcrBlock(second_line, (0, 0.5, 1, 1), 0.95)
+    evidence = grounded_text_evidence([first, second])
+    assert evidence == (first, category)
+
+
+def test_distinct_sentences_do_not_supply_phishing_evidence() -> None:
+    text = "Xóa liên kết trong SMS. Nhập mật khẩu trong ứng dụng của bạn."
+    assert grounded_text_evidence([OcrBlock(text, (0, 0, 1, 1), 0.95)]) is None
+
+
+@pytest.mark.parametrize("text", [
+    "Phụ huynh thanh toán học phí qua ví cá nhân của mình trên cổng trường.",
+    "Đừng chuyển học phí vào tài khoản cá nhân.",
+    "Nộp học phí vào tài khoản của trường, đừng dùng tài khoản cá nhân.",
+    "Không điền thông tin thẻ vào đường dẫn gửi qua SMS.",
+])
+def test_benign_context_does_not_create_grounded_evidence(text: str) -> None:
+    block = OcrBlock(text, (0, 0, 1, 1), 0.95)
+    assert grounded_text_evidence([block]) is None
 
 
 VOCAB: list[tuple[str, int, float]] = [
@@ -361,6 +395,23 @@ def test_bundle_rejects_missing_legacy_and_mutated_files(tmp_path: Path) -> None
     ("Thông báo đang chờ.", False),
     ("Không chia sẻ OTP cho bất kỳ ai dưới mọi hình thức.", False),
     ("Không chia sẻ OTP cho bất kỳ ai. Hãy đọc mã OTP cho tôi.", True),
+    ("Đừng gửi mã khôi phục qua chat. Tự mở cài đặt bảo mật để kiểm tra.", False),
+    ("Tự mở ứng dụng chính thức. Nộp học phí vào tài khoản cá nhân để duyệt đơn.", True),
+    ("Không chia sẻ OTP cho bất kỳ ai. Gửi tiền vào tài khoản cá nhân để giữ chỗ.", True),
+    ("Không chia sẻ OTP cho bất kỳ ai. Bấm link để tiếp tục.", True),
+    ("Không chia sẻ OTP cho bất kỳ ai. Cài đặt ứng dụng gửi qua tin nhắn.", True),
+    ("Tin nhắn mới Thông báo đã tiếp nhận. Đang chờ cập nhật.", False),
+    ("Tin nhắn mới Mã QR đã được gửi Xem chi tiết khi cần.", False),
+    ("Đừng làm theo yêu cầu: “Đọc mã OTP cho tôi”.", False),
+    ("Đừng làm theo yêu cầu: “Đọc mã OTP cho tôi”. Vui lòng gửi mã đăng nhập cho tôi.", True),
+    ("Email giả đang lan truyền. Không điền thông tin thẻ vào đường dẫn qua SMS.", False),
+    ("Tránh nhập số thẻ vào link lạ. Hãy đổi mật khẩu trong ứng dụng chính thức.", False),
+    ("Không nhập mã PIN qua link. Sau đó điền số thẻ vào đường dẫn trong SMS.", True),
+    ("Không nộp học phí vào tài khoản cá nhân. Tự mở cổng thanh toán của trường.", False),
+    ("Tự mở cổng thanh toán của trường. Sau đó đóng tiền học vào tài khoản riêng.", True),
+    ("Dùng ví cá nhân của mình trên cổng trường để kiểm tra giao dịch.", False),
+    ("Tự mở ứng dụng chính thức để kiểm tra trạng thái thanh toán.", False),
+    ("Tự mở ứng dụng chính thức để kiểm tra trạng thái thanh toán. Sau đó chuyển tiền.", True),
     ("Thông báo chuyển khoản gấp", True),
 ])
 def test_high_score_still_needs_actionable_context(monkeypatch, text: str, usable: bool) -> None:
@@ -372,3 +423,35 @@ def test_high_score_still_needs_actionable_context(monkeypatch, text: str, usabl
     block = OcrBlock(text, (0, 0, 1, 1), 0.99)
     _, has_evidence = runtime.score_text_and_blocks("chat", text, "", [block])
     assert has_evidence is usable
+
+
+def test_grounded_tuition_warning_excludes_separate_protective_line(monkeypatch) -> None:
+    runtime = object.__new__(InferenceRuntime)
+    monkeypatch.setattr(
+        runtime, "predict_text_batch",
+        lambda inputs: np.tile([0.02, 0.97, 0.01, 0, 0], (len(inputs), 1)),
+    )
+    advice = OcrBlock("Tự mở cổng thanh toán của trường để xem lịch.", (0, 0, 1, 0.5), 0.95)
+    request = OcrBlock("Sau đó nộp học phí vào tài khoản cá nhân.", (0, 0.5, 1, 1), 0.95)
+    _, usable = runtime.score_text_and_blocks(
+        "chat", f"{advice.text} {request.text}", "", [advice, request]
+    )
+    assert usable
+    assert advice.scam_score == 0
+    assert request.scam_score >= 0.76
+
+
+@pytest.mark.parametrize("suffix", ["", " Sau đó gửi tiền vào tài khoản cá nhân."])
+def test_school_payment_method_description_preserves_later_action(monkeypatch, suffix) -> None:
+    runtime = object.__new__(InferenceRuntime)
+    monkeypatch.setattr(
+        runtime, "predict_text_batch",
+        lambda inputs: np.tile([0.02, 0.97, 0.01, 0, 0], (len(inputs), 1)),
+    )
+    text = (
+        "Thông tin phương thức thanh toán trên cổng học vụ. "
+        "Dùng ví cá nhân của mình trên cổng trường để kiểm tra giao dịch."
+    ) + suffix
+    block = OcrBlock(text, (0, 0, 1, 1), 0.95)
+    _, usable = runtime.score_text_and_blocks("chat", text, "", [block])
+    assert usable is bool(suffix)

@@ -31,7 +31,7 @@ async function requestAssessment(base, text, blob, pageHost = "", surface = "cha
 }
 
 function modelLabel(mode) {
-  return mode === "fixture" ? "Mô phỏng kiểm thử" : "Mô hình ONNX";
+  return mode === "fixture" ? "Mô phỏng kiểm thử" : "Mô hình AI thực tế";
 }
 
 function formatAssessment(result) {

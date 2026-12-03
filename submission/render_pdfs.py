@@ -132,7 +132,7 @@ def render_slides(path, public_url):
     columns(canvas, [
         ("Go control plane", "Phục vụ web và ZIP Chrome. Ký yêu cầu gửi vào gateway bằng HMAC. DuckDB lưu tài khoản và cấu hình."),
         ("Go Vision Gateway", "Giới hạn đồng thời, kiểm tra ảnh và metadata. Tổng hợp điểm, căn cứ và mức rủi ro."),
-        ("Python ONNX", "Chạy OCR và suy luận mô hình trên CPU. Gateway và dịch vụ suy luận nằm trong mạng Compose riêng."),
+        ("ONNX Runtime", "Python dùng Tesseract để đọc chữ và ONNX Runtime để chạy mô hình định dạng ONNX trên CPU. Gateway và dịch vụ suy luận nằm trong mạng Compose riêng."),
     ])
     canvas.showPage()
 
@@ -149,11 +149,11 @@ def render_slides(path, public_url):
     slide(canvas, 7, "Kết quả hồi quy trên 18 ca tổng hợp",
           "Bộ ca gồm 9 rủi ro, 6 lành tính và 3 mơ hồ. Các ca từng được dùng và nhãn do AI tạo.")
     rows = [
-        ("Chỉ số", "ONNX", "Luật từ vựng"),
+        ("Chỉ số", "ScamLens VN", "Luật từ vựng"),
         ("Ca rủi ro phát hiện", "9/9", "7/9"),
-        ("Ca lành tính báo nhầm", "1/6", "1/6"),
-        ("Precision", "90%", "87,50%"),
-        ("F1", "94,74%", "82,35%"),
+        ("Ca lành tính báo nhầm", "0/6", "1/6"),
+        ("Precision", "100%", "87,50%"),
+        ("F1", "100%", "82,35%"),
         ("Ca mơ hồ chưa kết luận", "1/3", "0/3"),
     ]
     for index, row in enumerate(rows):
@@ -164,7 +164,7 @@ def render_slides(path, public_url):
             rect(canvas, 50, y - 8, 860, 31, WHITE)
         for x, value in zip((65, 503, 702), row):
             text(canvas, value, x, y, 17, WHITE if index == 0 else INK, "Bold" if index == 0 else "Body")
-    paragraph(canvas, "ONNX trả 18/18 phản hồi đúng schema. CPU ở bản đo local: p50 608 ms, p95 798 ms. Cần bộ mới có nhãn độc lập trước khi suy rộng kết quả.", 50, 121, 847, 15, color=MUTED)
+    paragraph(canvas, "18/18 phản hồi hợp lệ. Một ca lành tính và một ca mơ hồ trả UNKNOWN. CPU ở bản đo local: 21aff1c, p50 575 ms, p95 712 ms. Cần bộ mới có nhãn độc lập trước khi suy rộng kết quả.", 50, 121, 847, 15, color=MUTED)
     link(canvas, "Phương pháp và benchmark gốc của PR #3", EVALUATION_URL, 50, 62, 13)
     canvas.showPage()
 

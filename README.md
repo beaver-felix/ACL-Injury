@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="#chạy-nhanh">Chạy nhanh</a> &nbsp;·&nbsp;
+  <a href="#bắt-đầu-nhanh">Bắt đầu nhanh</a> &nbsp;·&nbsp;
   <a href="#kiến-trúc">Kiến trúc</a> &nbsp;·&nbsp;
   <a href="#công-nghệ-sử-dụng">Công nghệ</a> &nbsp;·&nbsp;
   <a href="#tài-khoản-có-sẵn">Tài khoản</a> &nbsp;·&nbsp;
-  <a href="#thư-viện-mã-nguồn-mở-và-mô-hình">Mã nguồn mở</a> &nbsp;·&nbsp;
+  <a href="#thư-viện-mã-nguồn-mở-và-mô-hình">Thư viện</a> &nbsp;·&nbsp;
   <a href="#công-cụ-ai-đã-dùng-và-dữ-liệu">Công cụ AI</a> &nbsp;·&nbsp;
   <a href="#kiểm-thử-và-đánh-giá">Đánh giá</a>
 </p>

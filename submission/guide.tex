@@ -1,0 +1,99 @@
+\documentclass[a4paper,10pt]{article}
+
+\usepackage[a4paper,top=16mm,bottom=16mm,left=18mm,right=18mm]{geometry}
+\usepackage{fontspec}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{hyperref}
+
+\setmainfont{Liberation Sans}
+\setmonofont[Scale=0.90]{DejaVu Sans Mono}
+\linespread{1.28}
+
+\definecolor{Primary}{HTML}{0F172A}
+\definecolor{Accent}{HTML}{0F766E}
+\definecolor{Muted}{HTML}{475569}
+\definecolor{RuleGray}{HTML}{CBD5E1}
+\definecolor{BoxBg}{HTML}{F1F5F9}
+
+\hypersetup{
+  pdftitle={ScamLens VN - Hướng dẫn sử dụng},
+  pdfauthor={ACL Injury},
+  pdfsubject={Hướng dẫn sử dụng trực tuyến ScamLens VN cho Ban giám khảo},
+  pdflang={vi},
+  colorlinks=true,
+  urlcolor=Accent,
+  linkcolor=Accent
+}
+
+\pagestyle{empty}
+\raggedright
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\fboxsep}{9pt}
+
+\titleformat{\section}{\normalfont\fontsize{11}{13.5}\bfseries\color{Primary}}{}{0pt}{}[\vspace{2pt}\color{RuleGray}\titlerule]
+\titlespacing*{\section}{0pt}{14pt}{5pt}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=4pt,topsep=2pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=4pt,topsep=2pt,parsep=0pt}
+
+\begin{document}
+
+% --- TIÊU ĐỀ ---
+{\fontsize{17.5}{21}\bfseries\color{Primary}ScamLens VN — Hướng dẫn sử dụng}\par
+\vspace{2pt}
+{\fontsize{9.5}{12}\color{Muted}Đội thi: \textbf{ACL Injury} \textbar{} Kiểm tra dấu hiệu lừa đảo bằng tiếng Việt trên Web Demo và Chrome MV3}\par
+\vspace{8pt}
+
+% --- KHỐI LINK & TÀI KHOẢN ---
+\fcolorbox{RuleGray}{BoxBg}{%
+  \begin{minipage}{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}
+    \raggedright
+    \textbf{Web Demo (dùng ngay):} \url{https://scamlens-vn.tail94b9da.ts.net/}\\[4pt]
+    \textbf{Chrome Extension (ZIP):} \url{https://scamlens-vn.tail94b9da.ts.net/downloads/extension.zip}\\[4pt]
+    \textbf{Tài khoản dùng thử:} Web Demo \textbf{không cần đăng nhập}. Extension (nếu hỏi): \texttt{admin} / \texttt{admin123}.
+  \end{minipage}%
+}
+
+% --- 1. WEB DEMO ---
+\section*{1. Thử nhanh trên Web Demo (không cần cài đặt)}
+\begin{enumerate}
+  \item Mở \url{https://scamlens-vn.tail94b9da.ts.net/}.
+  \item Dán tin nhắn hoặc tải ảnh \textbf{PNG / JPEG / WebP} (dùng \textbf{Cắt ảnh theo phần trăm} nếu cần che thông tin riêng tư).
+  \item Tích ô đồng ý gửi dữ liệu và bấm \textbf{Phân tích} để xem mức rủi ro cùng trích đoạn bằng chứng.
+\end{enumerate}
+
+% --- 2. CHROME EXTENSION ---
+\section*{2. Cài đặt Chrome Extension (tùy chọn)}
+\begin{enumerate}
+  \item Tải và giải nén \url{https://scamlens-vn.tail94b9da.ts.net/downloads/extension.zip}.
+  \item Mở \texttt{chrome://extensions} $\rightarrow$ bật \textbf{Developer mode} $\rightarrow$ \textbf{Load unpacked} $\rightarrow$ chọn thư mục vừa giải nén (chứa \texttt{manifest.json}) và ghim \textbf{ScamLens VN}.
+  \item Nếu tiện ích yêu cầu đăng nhập, nhập tài khoản mặc định \texttt{admin} / mật khẩu \texttt{admin123}.
+  \item Trên tab HTTP(S), bấm icon tiện ích $\rightarrow$ \textbf{Chụp tab hiện tại}, cắt vùng riêng tư, tích đồng ý rồi bấm \textbf{Phân tích} (có thể bật \textbf{Chặn để xác minh trên tab} trước nút chuyển tiền / OTP).
+\end{enumerate}
+
+% --- 3. VÍ DỤ THỬ NHANH ---
+\section*{3. Ví dụ thử nhanh (dữ liệu tổng hợp)}
+\begin{itemize}
+  \item \textbf{Nghi lừa đảo:} \emph{``Tài khoản sắp bị khóa. Gửi mã OTP hoặc chuyển gấp 5 triệu ngay để xác minh.''} $\rightarrow$ \textbf{Cao / Trung bình}.
+  \item \textbf{Bình thường:} \emph{``Chiều nay 3 giờ họp nhóm ở phòng 402 nhé mọi người.''} $\rightarrow$ \textbf{Thấp · vẫn cần xác minh}.
+  \item \textbf{Thiếu dữ liệu:} Tải ảnh trống hoặc quá mờ $\rightarrow$ \textbf{Chưa đủ bằng chứng}.
+\end{itemize}
+
+% --- 4. QUYỀN RIÊNG TƯ & LƯU Ý ---
+\section*{4. Quyền riêng tư và lưu ý an toàn}
+\begin{itemize}
+  \item \textbf{AI chạy cục bộ:} Dùng GLiClass Multilingual + SigLIP 2 (ONNX Runtime) và Tesseract OCR trên máy chủ, \textbf{không gửi ảnh/tin nhắn ra API AI bên thứ ba}.
+  \item \textbf{Không quét ngầm, không lưu lịch sử:} Chỉ gửi sau khi bạn xác nhận; ảnh giải mã trên RAM rồi xóa ngay (\texttt{Cache-Control: no-store}).
+  \item \textbf{Không cam kết an toàn tuyệt đối:} Kết quả chỉ để tham khảo — luôn tự xác minh qua ứng dụng hoặc tổng đài chính thức trước khi giao dịch hay chia sẻ mã OTP.
+\end{itemize}
+
+\section*{5. Lời nhắn}
+\begin{itemize}
+  \item Thành viên nhóm mong nhận được hồi âm một cách khách quan về những nhận xét, đánh giá của ban giám khảo.
+  \item Chúc ban giám khảo có một ngày tốt lành.
+\end{itemize}
+
+\end{document}

@@ -36,7 +36,7 @@ const {once}=require('node:events');
       await page.getByRole('button',{name:'Phân tích'}).click();
       await page.getByText('Mô hình ONNX',{exact:false}).waitFor({timeout:20000});
       assert.equal(calls,1);
-      await page.getByRole('button',{name:'Làm lại'}).click();
+      await page.getByRole('button',{name:url.startsWith('http:')?'Làm lại':'Kiểm tra nội dung khác'}).click();
       assert.equal(await page.locator('#message').inputValue(),'');
       if (url.startsWith('http:')) {
         assert.equal(await page.getByRole('link',{name:'Tải tiện ích Chrome'}).getAttribute('href'),'/downloads/extension.zip');

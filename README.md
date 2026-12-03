@@ -19,7 +19,7 @@ Thay vì quét ngầm mọi tab hay đẩy ảnh sang API bên ngoài, tiện í
 > [!NOTE]
 > Kết quả rủi ro chỉ để tham khảo và hỗ trợ bạn dừng lại kiểm tra, **không phải bảo chứng an toàn**. Kể cả khi hệ thống báo rủi ro thấp, vẫn nên xác minh lại qua ứng dụng hoặc số tổng đài chính thức trước khi giao dịch. Đây là dự án độc lập, không trực thuộc ngân hàng hay ví điện tử nào.
 
-## Chạy nhanh
+## Bắt đầu nhanh
 
 ### Cách 1 — Docker Compose (khuyên dùng)
 
@@ -291,7 +291,7 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/tmp/browser/chromium" PLAYWRIGHT_MODULE="$PWD/tmp
 
 Quy đổi `verdict` trên giao diện ([`chrome-ext/scan.js`](chrome-ext/scan.js)): `malicious` → **Cao** · `suspicious` → **Trung bình** *(cả hai bắt buộc có `ocr_text_anchor`)* · `safe` → **Thấp · vẫn cần xác minh** · `unknown` → **Chưa đủ bằng chứng**.
 
-**Cấu trúc thư mục:**
+**Thư mục:**
 
 ```text
 .
@@ -309,7 +309,7 @@ Quy đổi `verdict` trên giao diện ([`chrome-ext/scan.js`](chrome-ext/scan.j
 
 </details>
 
-## Giới hạn hiện tại
+## Giới hạn
 
 - **Chưa có tập holdout do người gán nhãn độc lập:** Kết quả 18 ca mới dừng ở dữ liệu tổng hợp nội bộ; cần hai người gán nhãn độc lập trên bộ dữ liệu mới trước khi khẳng định độ chính xác ngoài thực tế.
 - **OCR phụ thuộc chất lượng ảnh:** Ảnh mờ, chữ nhỏ hoặc nền tương phản thấp có thể làm Tesseract/RapidOCR mất dấu tiếng Việt; khi không đủ chữ đọc được, hệ thống trả `unknown` thay vì đoán.

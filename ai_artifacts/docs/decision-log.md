@@ -39,3 +39,7 @@ Use the upstream GLiClass and SigLIP 2 architectures with pinned upstream revisi
 ### D-20261202-04 — Targeted review remediation
 
 The reviewed head ecf045b had a double-normalization mismatch, hostname-dependent warning loss and relative destination permit drift. Restore the ImageNet ONNX input contract with the existing graph, retain explicit surface independent of optional host consent, and resolve destinations using effective DOM navigation properties. Model files remain byte-identical. Reuse C04 only as a matched regression.
+
+### D-20261203-01 — Recover the contest runtime
+
+The post-merge `70aff16` tune commit contains unresolved conflict markers in five source files. Its proposed model export options also diverge from the pinned FP32 validation boundary. On the finalization branch, restore the seven files changed by that commit as one coherent runtime from the reviewed merge of PR #3. Keep the tune commit in main history for separate review. This preserves the multipart contract, popup consent behavior and the scope of the C04 matched evidence.

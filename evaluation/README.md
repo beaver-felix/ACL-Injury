@@ -98,3 +98,13 @@ The reviewed ecf045b pipeline applied SigLIP normalization before an ONNX wrappe
 Twenty-four real CPU HTTP combinations covered the identical OTP request image, protective advice and legitimate login notice, chat/webpage, omitted/neutral host, and image/mixed inputs. All passed. Eleven Chromium destination scenarios covered base URI, anchor, form action, submitter formaction, frame target, default actions and single-use retries.
 
 The corrected matched C04 run retains TP/FP/FN/TN 9/1/0/5, precision 90%, recall 100%, F1 94.74%, FPR 16.67%, abstention 5.56% and 18/18 valid responses. Median/p95 were 489.83/637.49 ms versus historical 480.65/777.03 ms. Ambiguous outcomes remain two LOW and one UNKNOWN. final-13 remains the benign false positive. No thresholds were tuned against this reused set. AI-generated labels and prior exposure limit the evidence. See targeted-results.json, targeted-freeze.sha256 and otp-regression-results.json.
+
+## 03/12 release candidate reproduction
+
+Runtime checkpoint `86a50de` restores the inference, gateway, model export code and browser workflow of PR #3 (`0808f58`). Re-exported the same pinned GLiClass and SigLIP 2 revisions in FP32 on Linux x86-64 with the README command dependencies. The two generated ONNX checksums differ from the previous export. The tokenizer checksum matches. Compose verified the new manifest and started inference with Tesseract Vietnamese/English on CPU. [Exact manifest](release-model-bundle.json).
+
+Re-ran the same 18 exposed synthetic cases and frozen images with `evaluation/run.py --split holdout --cases evaluation/final-preliminary-holdout.csv --images-dir evaluation/fixtures/final-preliminary --output <new-report.json>`. The pipeline and thresholds match the reviewed release runtime. New TP/FP/FN/TN is **9/1/0/5**, precision **90%**, recall **100%**, F1 **94.74%** and FPR **16.67%**. The lexical baseline scores 7/1/2/5 on the same cases given the clean transcripts. The one false positive is `final-13`. One of three ambiguous cases was UNKNOWN. All 18 responses were from the real model and passed schema. Observed HTTP p50/p95 from the local machine were **608.09/798.14 ms**. [Per-case results](release-regression-results.json).
+
+The measured latency reflects a warm local CPU stack and the AI-generated dataset has already been exposed. Independent human labels and a fresh generalization dataset remain pending.
+
+The endpoint OTP suite passed its 24 real requests using Arial for the synthetic Vietnamese screenshots on Windows. It exercised the risky handover and two benign messages with both image input modes, both surfaces and optional hostname. [Per-case OTP results](release-otp-results.json).

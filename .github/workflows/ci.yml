@@ -26,6 +26,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Reject committed merge conflict markers
+        run: |
+          status=0
+          git grep -nI -E '^(<{7}|>{7})( |$)' -- '*.go' '*.py' '*.js' '*.cjs' '*.sh' || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo 'Unresolved merge conflict markers in source files.'
+            exit 1
+          fi
+          test "$status" -eq 1
+
       - name: Install uv and Python
         uses: astral-sh/setup-uv@v10.4.0
         with:

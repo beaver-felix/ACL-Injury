@@ -1,6 +1,10 @@
 # Release / QA / submission checklist
 Owner B (integration); A guide/slides, C evaluation/video. All unchecked until real evidence. Dates ICT. P0 release candidate 02/12 18:00; submit 03/12 before 18:00; official hard cutoff 23:59:59.
 
+## 03/12 finalization and submission
+
+Use the [finalization matrix](finalization-matrix.md) for the latest acceptance status and [submission runbook](../../submission/README.md) for current instructions. The official cutoff is 23:59:59 ICT on 03/12/2026. The 18:00 time below is a team target. The product must stay accessible through TechDay on 11/12/2026. [Official rules](https://techday.momo.vn/assets/docs/the-le-cuoc-thi.pdf#page=4) · [Official FAQ](https://techday.momo.vn/)
+
 ## Gate G0 27/11
 - [ ] B authorizes scope, lane names, request/response + AI port and fixture after compatibility verification across A/B/C lanes in one PR. Confirm registration and send clarification to BTC before 23:59:59 if needed.
 - [ ] Provider model/SDK/key, quota, privacy terms and deployment account verified with synthetic test. Record model ID, initial budget and service owner.

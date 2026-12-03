@@ -41,7 +41,7 @@ import (
 const (
 	defaultMaxImageBytes    = 2097152
 	defaultMaxConcurrent    = 8
-	defaultInferenceTimeout = 8000 * time.Millisecond
+	defaultInferenceTimeout = 5000 * time.Millisecond
 	defaultDedupHammingMax  = 4
 	defaultDedupMaxAgeMs    = int64(5000)
 	defaultSessionTTL       = 120 * time.Second
@@ -390,7 +390,7 @@ func scrubPII(text string) string {
 }
 
 func safeAnchor(text string) string {
-	if strings.HasPrefix(text, "[AD_REGION:") || strings.HasPrefix(text, "[QR_CODE]") {
+	if strings.HasPrefix(text, "[AD_REGION:") {
 		return ""
 	}
 	s := truncateRunes(strings.Join(strings.Fields(scrubPII(text)), " "), 48)
@@ -498,15 +498,6 @@ func applyDomainPrior(s CategoryScores, surface, pageHost string) CategoryScores
 
 func fuseScores(vision, text [5]float64, surface string, hasOCR bool) CategoryScores {
 	if !hasOCR {
-		// On webpages and short videos with zero readable text, dampen vision-only noise so
-		// silent photos/stories never false-positive unless vision is near-certain.
-		if surface == "webpage" || surface == "short_video" {
-			v := norm5(vision)
-			if 1.0-v.Benign < 0.93 {
-				return norm5([5]float64{v.Benign + 0.35, v.SocialEngineering * 0.55, v.ScamEmail * 0.55, v.ScamAd * 0.55, v.ScamVideo * 0.55})
-			}
-			return v
-		}
 		return norm5(vision)
 	}
 	wV, wT := 0.20, 0.80
@@ -726,24 +717,10 @@ func buildDirectives(verdict, domCat string, risk float64, blocks []OCRBlock, lo
 	for _, r := range regs {
 		var idBuf [8]byte
 		_, _ = rand.Read(idBuf[:])
-		dAct, dSev, dReason, dExpl, dAnchor := action, severity, reason, expl, r.anchor
-		if strings.HasPrefix(r.regionID, "qr_") {
-			dAct, dAnchor, dReason = "block_interaction", "", "QR_SCAM_BLOCKED"
-			if r.conf >= 0.90 {
-				dSev = "critical"
-			} else {
-				dSev = "high"
-			}
-			if locale == "vi" {
-				dExpl = "Đã che mã QR đáng ngờ để tránh quét nhầm. Hãy xác minh kỹ trước khi hiện mã."
-			} else {
-				dExpl = "Suspicious QR code hidden to prevent accidental scanning. Verify before revealing."
-			}
-		}
 		dirs = append(dirs, Directive{
-			DirectiveID: "dir_" + hex.EncodeToString(idBuf[:]), Action: dAct, Severity: dSev,
-			Category: domCat, Confidence: r.conf, BBox: r.bbox, RegionID: r.regionID, OCRTextAnchor: dAnchor,
-			ReasonCode: dReason, HumanExplanation: dExpl, AllowOverride: true, TTLMs: ttl,
+			DirectiveID: "dir_" + hex.EncodeToString(idBuf[:]), Action: action, Severity: severity,
+			Category: domCat, Confidence: r.conf, BBox: r.bbox, RegionID: r.regionID, OCRTextAnchor: r.anchor,
+			ReasonCode: reason, HumanExplanation: expl, AllowOverride: true, TTLMs: ttl,
 		})
 	}
 	return dirs, action
@@ -752,18 +729,7 @@ func buildDirectives(verdict, domCat string, risk float64, blocks []OCRBlock, lo
 func buildScopedAdDirectives(blocks []OCRBlock, locale string) ([]Directive, float64) {
 	var hits []OCRBlock
 	for _, b := range blocks {
-<<<<<<< HEAD
 		if b.RegionID != "" && b.ScamScore >= 0.78 && safeAnchor(b.Text) != "" {
-=======
-		if b.RegionID == "" {
-			continue
-		}
-		minSc := 0.75
-		if strings.HasPrefix(b.RegionID, "qr_") {
-			minSc = 0.72
-		}
-		if b.ScamScore >= minSc {
->>>>>>> ea2f7d0 (tune models)
 			hits = append(hits, b)
 		}
 	}
@@ -775,36 +741,22 @@ func buildScopedAdDirectives(blocks []OCRBlock, locale string) ([]Directive, flo
 		hits = hits[:12]
 	}
 	entry := explanations[[2]string{"scam_ad", "malicious"}]
-	adReason, adExpl := entry[0], entry[1]
+	reason, expl := entry[0], entry[1]
 	if locale == "vi" {
-		adExpl = entry[2]
+		expl = entry[2]
 	}
 	dirs := make([]Directive, 0, len(hits))
 	for _, b := range hits {
 		var idBuf [8]byte
 		_, _ = rand.Read(idBuf[:])
-		isQR := strings.HasPrefix(b.RegionID, "qr_")
 		cat := b.Category
 		if cat == "" || cat == "benign" {
-			if isQR {
-				cat = "scam_video"
-			} else {
-				cat = "scam_ad"
-			}
-		}
-		act, reason, expl, anc := "blur_region", adReason, adExpl, safeAnchor(b.Text)
-		if isQR {
-			act, reason, anc = "block_interaction", "QR_SCAM_BLOCKED", ""
-			if locale == "vi" {
-				expl = "Đã che mã QR đáng ngờ để tránh quét nhầm. Hãy xác minh kỹ trước khi hiện mã."
-			} else {
-				expl = "Suspicious QR code hidden to prevent accidental scanning. Verify before revealing."
-			}
+			cat = "scam_ad"
 		}
 		dirs = append(dirs, Directive{
-			DirectiveID: "dir_" + hex.EncodeToString(idBuf[:]), Action: act, Severity: "high",
+			DirectiveID: "dir_" + hex.EncodeToString(idBuf[:]), Action: "blur_region", Severity: "high",
 			Category: cat, Confidence: clamp(b.ScamScore, 0, 1), BBox: b.BBox, RegionID: b.RegionID,
-			OCRTextAnchor: anc, ReasonCode: reason, HumanExplanation: expl,
+			OCRTextAnchor: safeAnchor(b.Text), ReasonCode: reason, HumanExplanation: expl,
 			AllowOverride: true, TTLMs: 15000,
 		})
 	}
@@ -821,9 +773,9 @@ func evaluatePolicy(prev SessionState, inf InferResponse, meta FrameMetadata) (s
 	dirs, action := buildDirectives(verdict, domCat, risk, inf.OCRBlocks, meta.Locale, meta.SurfaceType)
 	if verdict == "safe" {
 		if adDirs, adRisk := buildScopedAdDirectives(inf.OCRBlocks, meta.Locale); len(adDirs) > 0 {
-			// Emit targeted ad-slot / QR shields without polluting page-level EMA or sessionVerdict.
-			dirs, action, domCat, risk = adDirs, adDirs[0].Action, adDirs[0].Category, adRisk
-			if adRisk >= 0.80 {
+			// Emit targeted ad-slot blurs without polluting page-level EMA or sessionVerdict.
+			dirs, action, domCat, risk = adDirs, "blur_region", "scam_ad", adRisk
+			if adRisk >= 0.82 {
 				verdict = "malicious"
 			} else {
 				verdict = "suspicious"
@@ -1423,8 +1375,8 @@ func parseMetadata(raw []byte, nowMs int64) (FrameMetadata, error) {
 	for i := range m.DOMBlocks {
 		m.DOMBlocks[i].Text = truncateRunes(strings.TrimSpace(scrubPII(m.DOMBlocks[i].Text)), 300)
 	}
-	if len(m.VisualRegions) > 16 {
-		m.VisualRegions = m.VisualRegions[:16]
+	if len(m.VisualRegions) > 12 {
+		m.VisualRegions = m.VisualRegions[:12]
 	}
 	for i := range m.VisualRegions {
 		m.VisualRegions[i].ID = truncateRunes(strings.TrimSpace(m.VisualRegions[i].ID), 24)

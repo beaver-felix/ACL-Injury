@@ -29,3 +29,7 @@ Not Scrum sprints: keep flow and WIP; daily checkpoints are integration reviews.
 ### 2026-12-02 — consolidated A00–A04, B00–B04 and C00–C04
 
 The branch reconciled multipart analysis and added shared MV3/web review, runtime hardening, CPU export and local evaluation. Compose and local real inference passed. Recall and FPR gates failed on the synthetic holdout. Browser manual acceptance, independent labels, public hosting and Member B release decision remain open. See [integration report](../docs/mvp-integration-report.md).
+
+### 2026-12-03 — finalization B05
+
+PR #3 was already merged in `0808f58`. The next main commit failed CI and Docker because of unresolved source conflict markers. The release branch recovered the reviewed PR #3 runtime. Local automated checks and open external gates are tracked in the [finalization matrix](../docs/finalization-matrix.md). The team still needs verified HTTPS hosting, independent Chrome acceptance and an authorized contest submission.

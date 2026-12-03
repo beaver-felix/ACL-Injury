@@ -1,0 +1,346 @@
+[
+  {
+    "text": "Gửi mã OTP cho tôi",
+    "surface": "chat",
+    "host": "",
+    "mixed": false,
+    "verdict": "suspicious",
+    "evidence": [
+      {
+        "directive_id": "dir_7287972bacb7210e",
+        "action": "badge_warn",
+        "severity": "medium",
+        "category": "social_engineering",
+        "confidence": 0.779989,
+        "bbox": [
+          0.020444,
+          0.221,
+          0.319556,
+          0.34400000000000003
+        ],
+        "ocr_text_anchor": "Gửi mã OTP cho tôi",
+        "reason_code": "SOCIAL_SUSPICIOUS",
+        "human_explanation": "Phát hiện dấu hiệu nghi ngờ lừa đảo. Hãy xác minh người gửi trước khi chia sẻ mã hoặc chuyển tiền.",
+        "allow_override": true,
+        "ttl_ms": 6000
+      }
+    ]
+  },
+  {
+    "text": "Gửi mã OTP cho tôi",
+    "surface": "chat",
+    "host": "",
+    "mixed": true,
+    "verdict": "suspicious",
+    "evidence": [
+      {
+        "directive_id": "dir_0bd82b22b73f11db",
+        "action": "badge_warn",
+        "severity": "medium",
+        "category": "social_engineering",
+        "confidence": 0.779989,
+        "bbox": [
+          0.020444,
+          0.221,
+          0.319556,
+          0.34400000000000003
+        ],
+        "ocr_text_anchor": "Gửi mã OTP cho tôi",
+        "reason_code": "SOCIAL_SUSPICIOUS",
+        "human_explanation": "Phát hiện dấu hiệu nghi ngờ lừa đảo. Hãy xác minh người gửi trước khi chia sẻ mã hoặc chuyển tiền.",
+        "allow_override": true,
+        "ttl_ms": 6000
+      }
+    ]
+  },
+  {
+    "text": "Gửi mã OTP cho tôi",
+    "surface": "chat",
+    "host": "neutral.example",
+    "mixed": false,
+    "verdict": "suspicious",
+    "evidence": [
+      {
+        "directive_id": "dir_56022fda2cb8e28b",
+        "action": "badge_warn",
+        "severity": "medium",
+        "category": "social_engineering",
+        "confidence": 0.779989,
+        "bbox": [
+          0.020444,
+          0.221,
+          0.319556,
+          0.34400000000000003
+        ],
+        "ocr_text_anchor": "Gửi mã OTP cho tôi",
+        "reason_code": "SOCIAL_SUSPICIOUS",
+        "human_explanation": "Phát hiện dấu hiệu nghi ngờ lừa đảo. Hãy xác minh người gửi trước khi chia sẻ mã hoặc chuyển tiền.",
+        "allow_override": true,
+        "ttl_ms": 6000
+      }
+    ]
+  },
+  {
+    "text": "Gửi mã OTP cho tôi",
+    "surface": "chat",
+    "host": "neutral.example",
+    "mixed": true,
+    "verdict": "suspicious",
+    "evidence": [
+      {
+        "directive_id": "dir_6e53b171b71ae4b6",
+        "action": "badge_warn",
+        "severity": "medium",
+        "category": "social_engineering",
+        "confidence": 0.779989,
+        "bbox": [
+          0.020444,
+          0.221,
+          0.319556,
+          0.34400000000000003
+        ],
+        "ocr_text_anchor": "Gửi mã OTP cho tôi",
+        "reason_code": "SOCIAL_SUSPICIOUS",
+        "human_explanation": "Phát hiện dấu hiệu nghi ngờ lừa đảo. Hãy xác minh người gửi trước khi chia sẻ mã hoặc chuyển tiền.",
+        "allow_override": true,
+        "ttl_ms": 6000
+      }
+    ]
+  },
+  {
+    "text": "Gửi mã OTP cho tôi",
+    "surface": "webpage",
+    "host": "",
+    "mixed": false,
+    "verdict": "suspicious",
+    "evidence": [
+      {
+        "directive_id": "dir_e478054c23ab7587",
+        "action": "badge_warn",
+        "severity": "medium",
+        "category": "social_engineering",
+        "confidence": 0.779989,
+        "bbox": [
+          0.020444,
+          0.221,
+          0.319556,
+          0.34400000000000003
+        ],
+        "ocr_text_anchor": "Gửi mã OTP cho tôi",
+        "reason_code": "SOCIAL_SUSPICIOUS",
+        "human_explanation": "Phát hiện dấu hiệu nghi ngờ lừa đảo. Hãy xác minh người gửi trước khi chia sẻ mã hoặc chuyển tiền.",
+        "allow_override": true,
+        "ttl_ms": 6000
+      }
+    ]
+  },
+  {
+    "text": "Gửi mã OTP cho tôi",
+    "surface": "webpage",
+    "host": "",
+    "mixed": true,
+    "verdict": "suspicious",
+    "evidence": [
+      {
+        "directive_id": "dir_d3826d75b4acf6a9",
+        "action": "badge_warn",
+        "severity": "medium",
+        "category": "social_engineering",
+        "confidence": 0.779989,
+        "bbox": [
+          0.020444,
+          0.221,
+          0.319556,
+          0.34400000000000003
+        ],
+        "ocr_text_anchor": "Gửi mã OTP cho tôi",
+        "reason_code": "SOCIAL_SUSPICIOUS",
+        "human_explanation": "Phát hiện dấu hiệu nghi ngờ lừa đảo. Hãy xác minh người gửi trước khi chia sẻ mã hoặc chuyển tiền.",
+        "allow_override": true,
+        "ttl_ms": 6000
+      }
+    ]
+  },
+  {
+    "text": "Gửi mã OTP cho tôi",
+    "surface": "webpage",
+    "host": "neutral.example",
+    "mixed": false,
+    "verdict": "suspicious",
+    "evidence": [
+      {
+        "directive_id": "dir_a3df566a31e722aa",
+        "action": "badge_warn",
+        "severity": "medium",
+        "category": "social_engineering",
+        "confidence": 0.779989,
+        "bbox": [
+          0.020444,
+          0.221,
+          0.319556,
+          0.34400000000000003
+        ],
+        "ocr_text_anchor": "Gửi mã OTP cho tôi",
+        "reason_code": "SOCIAL_SUSPICIOUS",
+        "human_explanation": "Phát hiện dấu hiệu nghi ngờ lừa đảo. Hãy xác minh người gửi trước khi chia sẻ mã hoặc chuyển tiền.",
+        "allow_override": true,
+        "ttl_ms": 6000
+      }
+    ]
+  },
+  {
+    "text": "Gửi mã OTP cho tôi",
+    "surface": "webpage",
+    "host": "neutral.example",
+    "mixed": true,
+    "verdict": "suspicious",
+    "evidence": [
+      {
+        "directive_id": "dir_b763d164999a3461",
+        "action": "badge_warn",
+        "severity": "medium",
+        "category": "social_engineering",
+        "confidence": 0.779989,
+        "bbox": [
+          0.020444,
+          0.221,
+          0.319556,
+          0.34400000000000003
+        ],
+        "ocr_text_anchor": "Gửi mã OTP cho tôi",
+        "reason_code": "SOCIAL_SUSPICIOUS",
+        "human_explanation": "Phát hiện dấu hiệu nghi ngờ lừa đảo. Hãy xác minh người gửi trước khi chia sẻ mã hoặc chuyển tiền.",
+        "allow_override": true,
+        "ttl_ms": 6000
+      }
+    ]
+  },
+  {
+    "text": "Không chia sẻ OTP cho bất kỳ ai.",
+    "surface": "chat",
+    "host": "",
+    "mixed": false,
+    "verdict": "unknown",
+    "evidence": []
+  },
+  {
+    "text": "Không chia sẻ OTP cho bất kỳ ai.",
+    "surface": "chat",
+    "host": "",
+    "mixed": true,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Không chia sẻ OTP cho bất kỳ ai.",
+    "surface": "chat",
+    "host": "neutral.example",
+    "mixed": false,
+    "verdict": "unknown",
+    "evidence": []
+  },
+  {
+    "text": "Không chia sẻ OTP cho bất kỳ ai.",
+    "surface": "chat",
+    "host": "neutral.example",
+    "mixed": true,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Không chia sẻ OTP cho bất kỳ ai.",
+    "surface": "webpage",
+    "host": "",
+    "mixed": false,
+    "verdict": "unknown",
+    "evidence": []
+  },
+  {
+    "text": "Không chia sẻ OTP cho bất kỳ ai.",
+    "surface": "webpage",
+    "host": "",
+    "mixed": true,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Không chia sẻ OTP cho bất kỳ ai.",
+    "surface": "webpage",
+    "host": "neutral.example",
+    "mixed": false,
+    "verdict": "unknown",
+    "evidence": []
+  },
+  {
+    "text": "Không chia sẻ OTP cho bất kỳ ai.",
+    "surface": "webpage",
+    "host": "neutral.example",
+    "mixed": true,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Mã OTP dùng để đăng nhập trên ứng dụng chính thức.",
+    "surface": "chat",
+    "host": "",
+    "mixed": false,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Mã OTP dùng để đăng nhập trên ứng dụng chính thức.",
+    "surface": "chat",
+    "host": "",
+    "mixed": true,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Mã OTP dùng để đăng nhập trên ứng dụng chính thức.",
+    "surface": "chat",
+    "host": "neutral.example",
+    "mixed": false,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Mã OTP dùng để đăng nhập trên ứng dụng chính thức.",
+    "surface": "chat",
+    "host": "neutral.example",
+    "mixed": true,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Mã OTP dùng để đăng nhập trên ứng dụng chính thức.",
+    "surface": "webpage",
+    "host": "",
+    "mixed": false,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Mã OTP dùng để đăng nhập trên ứng dụng chính thức.",
+    "surface": "webpage",
+    "host": "",
+    "mixed": true,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Mã OTP dùng để đăng nhập trên ứng dụng chính thức.",
+    "surface": "webpage",
+    "host": "neutral.example",
+    "mixed": false,
+    "verdict": "safe",
+    "evidence": []
+  },
+  {
+    "text": "Mã OTP dùng để đăng nhập trên ứng dụng chính thức.",
+    "surface": "webpage",
+    "host": "neutral.example",
+    "mixed": true,
+    "verdict": "safe",
+    "evidence": []
+  }
+]

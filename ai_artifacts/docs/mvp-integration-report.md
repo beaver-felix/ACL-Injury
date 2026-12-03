@@ -137,3 +137,23 @@ Member B authorized merging PR #3 after the popup fix and exact-head CI. Reviewe
 The actual popup-to-adapter Chromium test captures outgoing FormData with synthetic screenshot and response dependencies. It checks webpage without host, webpage with the approved host, host omission after disabling, crop consent reset, and pasted chat. CI now runs all inference pytest modules (including deterministic SigLIP preprocessing tests), the 11-scenario destination suite and the new popup suite using pinned Playwright. The official-processor numerical parity and real CPU model evidence remain separately recorded in evaluation/. C04 model and metric provenance remain unchanged.
 
 Pending after merge are human toolbar/ZIP testing, public HTTPS and external E2E, deployment CPU/RAM validation, independent human C04 labels and submission materials. This authorized merge does not close those acceptance items.
+
+## 03/12 finalization report
+
+Member B, B05, IMPLEMENTATION. Started from remote main `70aff1627395518322e607ca8d745d30a806be86` on `release/final-submission`. PR #3 was already merged at `0808f5836fdd824ca1357a04cd9334edd0ee3459`. The later tune commit contained unresolved source conflicts, and its [CI](https://github.com/beaver-felix/ACL-Injury/actions/runs/46908700316) and [Docker workflow](https://github.com/beaver-felix/ACL-Injury/actions/runs/46908700471) failed. Runtime recovery checkpoint `86a50de` restores the seven changed runtime/test files from the merged PR. The release branch retains the Go multipart contract and the reviewed preprocessing boundary.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Root contracts, root pytest and docs | PASS | `uv run --locked python -m scripts.check_contracts`, `uv run --locked pytest -q`, `uv run --locked python -m scripts.check_docs`. Six schemas, 14 negative schema/semantic cases, 11 pytest cases and 21 mapped task IDs |
+| Go modules | PASS | `go vet ./...` and `go test -race ./...` in backend and gateway using Linux Go 1.26 |
+| Inference | PASS | `uv run --project vision-api/inference --locked --group dev pytest vision-api/inference -q` and Ruff. 17 tests including preprocessing |
+| Extension and shell | PASS | `node --check`, `bash -n deploy.sh`, `node tests/browser/popup.cjs`, and `node tests/browser/destination.cjs`. Actual popup multipart with fixture response, 11 effective-destination scenarios |
+| Docker and fixture integration | PASS | `docker compose config --quiet`, `docker compose -p scamlens-release build`, and three-service synthetic auth/HMAC smoke adapted to Compose's local ports |
+| Real CPU model | PASS | FP32 export, three-service Compose warmup, manifest SHA-256 check, local `/healthz`, 18/18 schema-valid model responses. Warm memory sample 2.128 GiB inference, 16.73 MiB gateway, 127.4 MiB backend |
+| Vietnamese OTP | PASS | `uv run --project vision-api/inference --locked --group dev python evaluation/otp_regression.py --font C:/Windows/Fonts/arial.ttf --output <local-output>`. 24 real model requests covering risk/benign, chat/webpage, host omitted/present and image/mixed |
+| Browser with downloaded extension | PASS | `node tests/browser/smoke.cjs` using the downloaded ZIP. Model text, keyboard crop/image multipart, web/popup shared adapter, simulated 503 recovery and explicit form retry |
+| PDFs | PASS | Eight slides and a one-page A4 guide, rendered and inspected. The guide links to the local stack pending the public origin |
+| Public hosting, independent Chrome and submission | BLOCKED | Await approved HTTPS origin, external smoke, independent Chrome walkthrough and registered team leader submission |
+| CI and Docker on release branch | NOT RUN | Local checkpoints awaiting authorization to publish and a separate read-only review |
+
+All inputs were synthetic. Docker bound the release control plane to loopback. The gateway and inference stayed private. The ZIP host targets the local release. See the [21-card matrix](finalization-matrix.md), the [runbook](../../submission/README.md) and the [matched evaluation](../../evaluation/README.md) for handoff.

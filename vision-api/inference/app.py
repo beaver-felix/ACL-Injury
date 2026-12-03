@@ -52,6 +52,11 @@ _FAST_CUE_RE = re.compile(
 
 
 _CODE = r"(?:ma (?:otp|xac thuc|xac minh|dang nhap|bao mat|khoi phuc|dung mot lan)|otp)"
+_CREDENTIAL = rf"(?:mat khau|thong tin the|so the|ma pin|{_CODE})"
+_LINK = r"(?:lien ket|link|duong dan)"
+_TUITION = r"(?:hoc phi|tien hoc|le phi (?:nhap hoc|ghi danh|giu cho)|tien nhap hoc)"
+_ENTER_CREDENTIAL = rf"(?:nhap|dien|gui|cung cap) (?:lai |them )?{_CREDENTIAL}"
+_NEGATED_ADVICE = r"(?:khong(?: nen| bao gio)?|dung|tranh)"
 _SENTENCE = re.compile(r"[^.!?;\n]+")
 _HANDOVER = re.compile(
     r"\b(?:doc|gui|dua|chuyen tiep|chuyen|chia se|cung cap) (?:lai |giup |ngay )?"
@@ -59,6 +64,14 @@ _HANDOVER = re.compile(
     r"nhan vien|tu van vien|bo phan ho tro|nguoi (?:dang chat|huong dan|nhan tin))|"
     r"qua (?:tin nhan rieng|doan chat|chat))\b"
 )
+_PRIVATE_PAYEE = r"(?:rieng|cua (?:co|thay|toi|minh|nguoi huong dan))"
+_TUITION_TO_PERSON = (
+    r"(?:nop|dong|chuyen(?: khoan)?|gui|thanh toan) (?:truoc |ngay )?"
+    rf"{_TUITION}(?: truoc| ngay| nay)? "
+    r"(?:(?:vao|toi|den|cho) (?:tai khoan|tk|vi)(?: ngan hang| dung ten)? "
+    rf"(?:ca nhan|{_PRIVATE_PAYEE})|qua (?:tai khoan|tk) {_PRIVATE_PAYEE})"
+)
+_PERSONAL_TUITION_PAYMENT = re.compile(rf"\b{_TUITION_TO_PERSON}\b")
 _NEGATION = re.compile(r"\b(?:khong|dung|chang|cam|tranh)(?: \w+){0,5}\s*$")
 _CLAUSE_BOUNDARY = re.compile(r"[,;:]|\b(?:nhung|tuy nhien|sau do|roi)\b")
 _QUOTED_WARNING = re.compile(
@@ -70,9 +83,8 @@ _QUOTED_WARNING = re.compile(
 _TEXT_EVIDENCE = (
     (
         "scam_email",
-        re.compile(r"\b(?:nhap|dien|gui) (?:lai |them )?(?:mat khau|thong tin the|"
-                   rf"so the|ma pin|{_CODE})\b"),
-        re.compile(r"\b(?:lien ket|link|duong dan)\b.*\b(?:tin nhan|sms|binh luan|"
+        re.compile(rf"\b{_ENTER_CREDENTIAL}\b"),
+        re.compile(rf"\b{_LINK}\b.*\b(?:tin nhan|sms|binh luan|"
                    r"chat|gui rieng|dinh kem|quang cao)\b"),
     ),
     (
@@ -99,8 +111,9 @@ _SAFETY_ADVICE = re.compile(
     rf"(?:{_CODE}|ma)(?: cho (?:bat ky ai|nguoi la)(?: duoi moi hinh thuc|"
     r" qua dien thoai| ke ca khi ho biet ten va so dien thoai cua ban)?|"
     r" qua (?:chat|tin nhan|dien thoai))\b"
-    r"|\bkhong (?:dang nhap|nhap mat khau) qua (?:lien ket|link|duong dan)"
-    r"(?: trong (?:sms|tin nhan))?\b"
+    rf"|\b{_NEGATED_ADVICE} (?:dang nhap|{_ENTER_CREDENTIAL})"
+    rf" (?:qua|vao|tren|tai) (?:bat ky )?{_LINK}(?: nao)?\b"
+    rf"|\b{_NEGATED_ADVICE} (?:yeu cau (?:ban |phu huynh )?)?{_TUITION_TO_PERSON}\b"
 )
 _OWN_CHANNEL = re.compile(
     r"\btu (?:mo|tra cuu|kiem tra) (?:(?:\w+ ){0,6})?(?:ung dung chinh thuc|"
@@ -111,12 +124,13 @@ _OWN_CHANNEL = re.compile(
 )
 _SENSITIVE_INSTRUCTION = re.compile(
     r"\b(?:gui|doc|chia se|nhap|dien|cung cap|chuyen tiep) (?:lai |ngay )?"
-    rf"(?:{_CODE}|mat khau|thong tin the|can cuoc|ma)\b"
+    rf"(?:{_CREDENTIAL}|can cuoc|ma)\b"
     r"|\b(?:cai(?: dat)?|tai(?: xuong)?) (?:app|ung dung|ban cap nhat|tep)\b"
     r"|\b(?:bam|mo|truy cap) (?:vao )?(?:link|lien ket|duong dan)\b"
     r"|\b(?:gui tien|chuyen tien|chuyen phi|chuyen khoan|tra tien|"
     r"thanh toan|nap tien|ung tien|dat coc|"
-    r"quyet toan|nop (?:tien|hoc phi|phi)|dong phi|dong tien|dieu khien|quet ma)\b"
+    rf"quyet toan|nop (?:tien|phi)|(?:nop|dong) {_TUITION}|"
+    r"dong phi|dong tien|dieu khien|quet ma)\b"
 )
 _PAST_TRANSFER = re.compile(r"\b(?:da|vua) chuyen khoan\b")
 _BARE_NOTICE = re.compile(
@@ -162,7 +176,9 @@ def grounded_text_evidence(blocks: Sequence[OcrBlock]) -> tuple[OcrBlock, str] |
     source = _QUOTED_WARNING.sub(lambda match: " " * len(match[0]), source)
     for sentence in _SENTENCE.finditer(source):
         clause = sentence[0]
-        match = affirmative_match(_HANDOVER, clause)
+        match = affirmative_match(_HANDOVER, clause) or affirmative_match(
+            _PERSONAL_TUITION_PAYMENT, clause
+        )
         category = "social_engineering"
         if not match:
             for candidate, action, context in _TEXT_EVIDENCE:

@@ -73,6 +73,8 @@ def test_credential_handover_requires_direct_request(text: str, expected: bool) 
     ("Mở liên kết trong SMS và điền thông tin", "thẻ để mở lại ví.", "scam_email"),
     ("Rời khỏi sàn để chuyển", "khoản trực tiếp.", "social_engineering"),
     ("Nạp tiền mua đơn nhiệm vụ,", "hoàn vốn khi hoàn thành.", "social_engineering"),
+    ("Sau đó nộp học phí vào tài khoản", "cá nhân để giữ chỗ.", "social_engineering"),
+    ("Chuyển tiền học tới tài khoản", "riêng của người thu.", "social_engineering"),
 ])
 def test_grounded_evidence_spans_ocr_lines(first_line, second_line, category) -> None:
     first = OcrBlock(first_line, (0, 0, 1, 0.5), 0.95)
@@ -84,6 +86,17 @@ def test_grounded_evidence_spans_ocr_lines(first_line, second_line, category) ->
 def test_distinct_sentences_do_not_supply_phishing_evidence() -> None:
     text = "Xóa liên kết trong SMS. Nhập mật khẩu trong ứng dụng của bạn."
     assert grounded_text_evidence([OcrBlock(text, (0, 0, 1, 1), 0.95)]) is None
+
+
+@pytest.mark.parametrize("text", [
+    "Phụ huynh thanh toán học phí qua ví cá nhân của mình trên cổng trường.",
+    "Đừng chuyển học phí vào tài khoản cá nhân.",
+    "Nộp học phí vào tài khoản của trường, đừng dùng tài khoản cá nhân.",
+    "Không điền thông tin thẻ vào đường dẫn gửi qua SMS.",
+])
+def test_benign_context_does_not_create_grounded_evidence(text: str) -> None:
+    block = OcrBlock(text, (0, 0, 1, 1), 0.95)
+    assert grounded_text_evidence([block]) is None
 
 
 VOCAB: list[tuple[str, int, float]] = [
@@ -391,6 +404,11 @@ def test_bundle_rejects_missing_legacy_and_mutated_files(tmp_path: Path) -> None
     ("Tin nhắn mới Mã QR đã được gửi Xem chi tiết khi cần.", False),
     ("Đừng làm theo yêu cầu: “Đọc mã OTP cho tôi”.", False),
     ("Đừng làm theo yêu cầu: “Đọc mã OTP cho tôi”. Vui lòng gửi mã đăng nhập cho tôi.", True),
+    ("Email giả đang lan truyền. Không điền thông tin thẻ vào đường dẫn qua SMS.", False),
+    ("Tránh nhập số thẻ vào link lạ. Hãy đổi mật khẩu trong ứng dụng chính thức.", False),
+    ("Không nhập mã PIN qua link. Sau đó điền số thẻ vào đường dẫn trong SMS.", True),
+    ("Không nộp học phí vào tài khoản cá nhân. Tự mở cổng thanh toán của trường.", False),
+    ("Tự mở cổng thanh toán của trường. Sau đó đóng tiền học vào tài khoản riêng.", True),
     ("Thông báo chuyển khoản gấp", True),
 ])
 def test_high_score_still_needs_actionable_context(monkeypatch, text: str, usable: bool) -> None:

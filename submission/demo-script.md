@@ -1,6 +1,6 @@
 # Kịch bản demo ScamLens VN
 
-Mục tiêu 2 phút 45 giây. Thu màn hình trình duyệt đang chạy cùng bản phát hành trong manifest. Bản local đã trả suspicious cho ảnh “Gửi mã OTP cho tôi”, safe cho ví dụ tra hóa đơn và unknown cho “Thông báo chờ xử lý.”. Dùng profile Chrome riêng, chỉ mở tab tổng hợp, tắt thông báo và che thông tin tài khoản nếu xuất hiện. Web demo không yêu cầu đăng nhập. Trước khi quay, xác nhận trang trả kết quả **Mô hình AI thực tế** cho cả hai ví dụ chính. Đọc đúng đầu ra hiển thị nếu kết quả thay đổi.
+Mục tiêu 2 phút 45 giây. Thu màn hình trình duyệt đang chạy cùng bản phát hành trong manifest. Bản local đã trả suspicious cho ảnh “Gửi mã OTP cho tôi”, safe cho ví dụ tra hóa đơn và unknown cho “Thông báo chờ xử lý.”. Dùng profile Chrome riêng, chỉ mở tab tổng hợp, tắt thông báo và che thông tin tài khoản nếu xuất hiện. Web demo không yêu cầu đăng nhập. Trước khi quay, xác nhận trang hiển thị mức rủi ro cho cả hai ví dụ chính. Đọc đúng đầu ra hiển thị nếu kết quả thay đổi.
 
 | Thời lượng | Hình ảnh và thao tác | Lời dẫn |
 |---|---|---|

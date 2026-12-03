@@ -34,7 +34,12 @@ const {once}=require('node:events');
       assert.equal(calls,0);
       await page.locator('#consent').check();
       await page.getByRole('button',{name:'Phân tích'}).click();
-      await page.getByText('Mô hình AI thực tế',{exact:false}).waitFor({timeout:20000});
+      if (url.startsWith('http:')) {
+        await page.locator('#status').filter({hasText:/^Mức rủi ro:/}).waitFor({timeout:20000});
+      } else {
+        await page.locator('#result-title').waitFor({timeout:20000});
+        assert.equal(await page.locator('#result-mode').isHidden(),true);
+      }
       assert.equal(calls,1);
       await page.getByRole('button',{name:url.startsWith('http:')?'Làm lại':'Kiểm tra nội dung khác'}).click();
       assert.equal(await page.locator('#message').inputValue(),'');
@@ -51,7 +56,7 @@ const {once}=require('node:events');
         await page.locator('#consent').check();
         captured=null;
         await page.getByRole('button',{name:'Phân tích'}).click();
-        await page.getByText('Mô hình AI thực tế',{exact:false}).waitFor({timeout:20000});
+        await page.locator('#status').filter({hasText:/^Mức rủi ro:/}).waitFor({timeout:20000});
         const multipart=await new Response(captured.data,{headers:{'content-type':captured.type}}).formData();
         assert.equal(Object.hasOwn(JSON.parse(multipart.get('metadata')),'page_host'),false);
         const sent=await multipart.get('image').arrayBuffer();
@@ -62,7 +67,6 @@ const {once}=require('node:events');
           return size;
         },Array.from(new Uint8Array(sent)));
         assert.deepEqual(dimensions,[772,300]);
-        await page.getByText('Mô hình AI thực tế',{exact:false}).waitFor({timeout:20000});
         await page.getByRole('button',{name:'Làm lại'}).click();
         console.log('PASS keyboard crop, refreshed consent and cropped multipart upload');
         await page.route('**/v1/analyze', route => route.fulfill({ status: 503, body: '{}' }));

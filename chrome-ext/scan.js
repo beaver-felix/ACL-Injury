@@ -31,12 +31,12 @@ async function requestAssessment(base, text, blob, pageHost = "", surface = "cha
 }
 
 function modelLabel(mode) {
-  return mode === "fixture" ? "Mô phỏng kiểm thử" : "Mô hình AI thực tế";
+  return mode === "fixture" ? "Mô phỏng kiểm thử" : "";
 }
 
 function formatAssessment(result) {
   const evidence = result.directives.map(item => [item.ocr_text_anchor, item.human_explanation].filter(Boolean).join(" — "));
-  return [modelLabel(result.mode), "Mức rủi ro: " + RISK_LABELS[result.verdict], ...evidence, VERIFICATION_ADVICE].join("\n");
+  return [modelLabel(result.mode), "Mức rủi ro: " + RISK_LABELS[result.verdict], ...evidence, VERIFICATION_ADVICE].filter(Boolean).join("\n");
 }
 
 async function assess(base, text, blob, pageHost = "", surface = "chat") {
@@ -88,6 +88,7 @@ async function setup() {
     el("result-edit").textContent = needsMoreEvidence ? "Bổ sung nội dung" : "Sửa nội dung";
     el("result-controls").prepend(el(needsMoreEvidence ? "result-edit" : "result-reset"));
     el("result-mode").textContent = modelLabel(result.mode);
+    el("result-mode").hidden = result.mode !== "fixture";
     el("result-title").textContent = title[result.verdict];
     el("result").dataset.verdict = result.verdict;
     status("");

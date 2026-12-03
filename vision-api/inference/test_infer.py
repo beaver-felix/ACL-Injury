@@ -439,3 +439,19 @@ def test_grounded_tuition_warning_excludes_separate_protective_line(monkeypatch)
     assert usable
     assert advice.scam_score == 0
     assert request.scam_score >= 0.76
+
+
+@pytest.mark.parametrize("suffix", ["", " Sau đó gửi tiền vào tài khoản cá nhân."])
+def test_school_payment_method_description_preserves_later_action(monkeypatch, suffix) -> None:
+    runtime = object.__new__(InferenceRuntime)
+    monkeypatch.setattr(
+        runtime, "predict_text_batch",
+        lambda inputs: np.tile([0.02, 0.97, 0.01, 0, 0], (len(inputs), 1)),
+    )
+    text = (
+        "Thông tin phương thức thanh toán trên cổng học vụ. "
+        "Dùng ví cá nhân của mình trên cổng trường để kiểm tra giao dịch."
+    ) + suffix
+    block = OcrBlock(text, (0, 0, 1, 1), 0.95)
+    _, usable = runtime.score_text_and_blocks("chat", text, "", [block])
+    assert usable is bool(suffix)

@@ -137,6 +137,10 @@ _SENSITIVE_INSTRUCTION = re.compile(
     r"dong phi|dong tien|dieu khien|quet ma)\b"
 )
 _PAST_TRANSFER = re.compile(r"\b(?:da|vua) chuyen khoan\b")
+_SCHOOL_PAYMENT_METHOD = re.compile(
+    r"\bthong tin (?:ve )?phuong thuc thanh toan tren (?:cong hoc vu|cong truong|"
+    r"cong cua truong)\b"
+)
 _BARE_NOTICE = re.compile(
     r"\b(?:tin nhan moi|thong bao(?: (?:da tiep nhan|dang cho))?|dang cho cap nhat|"
     r"(?:giao dich|bien lai) da (?:duoc )?(?:ghi nhan|gui)|"
@@ -207,6 +211,7 @@ def is_protective_text(plain: str) -> bool:
     if remaining == plain:
         return False
     remaining = _PAST_TRANSFER.sub("", remaining)
+    remaining = _SCHOOL_PAYMENT_METHOD.sub("", remaining)
     return not _SENSITIVE_INSTRUCTION.search(remaining)
 
 

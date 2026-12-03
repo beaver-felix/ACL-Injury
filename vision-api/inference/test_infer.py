@@ -409,6 +409,9 @@ def test_bundle_rejects_missing_legacy_and_mutated_files(tmp_path: Path) -> None
     ("Không nhập mã PIN qua link. Sau đó điền số thẻ vào đường dẫn trong SMS.", True),
     ("Không nộp học phí vào tài khoản cá nhân. Tự mở cổng thanh toán của trường.", False),
     ("Tự mở cổng thanh toán của trường. Sau đó đóng tiền học vào tài khoản riêng.", True),
+    ("Dùng ví cá nhân của mình trên cổng trường để kiểm tra giao dịch.", False),
+    ("Tự mở ứng dụng chính thức để kiểm tra trạng thái thanh toán.", False),
+    ("Tự mở ứng dụng chính thức để kiểm tra trạng thái thanh toán. Sau đó chuyển tiền.", True),
     ("Thông báo chuyển khoản gấp", True),
 ])
 def test_high_score_still_needs_actionable_context(monkeypatch, text: str, usable: bool) -> None:
@@ -420,3 +423,19 @@ def test_high_score_still_needs_actionable_context(monkeypatch, text: str, usabl
     block = OcrBlock(text, (0, 0, 1, 1), 0.99)
     _, has_evidence = runtime.score_text_and_blocks("chat", text, "", [block])
     assert has_evidence is usable
+
+
+def test_grounded_tuition_warning_excludes_separate_protective_line(monkeypatch) -> None:
+    runtime = object.__new__(InferenceRuntime)
+    monkeypatch.setattr(
+        runtime, "predict_text_batch",
+        lambda inputs: np.tile([0.02, 0.97, 0.01, 0, 0], (len(inputs), 1)),
+    )
+    advice = OcrBlock("Tự mở cổng thanh toán của trường để xem lịch.", (0, 0, 1, 0.5), 0.95)
+    request = OcrBlock("Sau đó nộp học phí vào tài khoản cá nhân.", (0, 0.5, 1, 1), 0.95)
+    _, usable = runtime.score_text_and_blocks(
+        "chat", f"{advice.text} {request.text}", "", [advice, request]
+    )
+    assert usable
+    assert advice.scam_score == 0
+    assert request.scam_score >= 0.76

@@ -117,7 +117,11 @@ _SAFETY_ADVICE = re.compile(
 )
 _OWN_CHANNEL = re.compile(
     r"\btu (?:mo|tra cuu|kiem tra) (?:(?:\w+ ){0,6})?(?:ung dung chinh thuc|"
-    r"cai dat bao mat|cong thanh toan cua truong|kenh chinh thuc)\b"
+    r"cai dat bao mat|cong thanh toan cua truong|kenh chinh thuc)"
+    r"(?: de (?:kiem tra|tra cuu|xem) (?:trang thai (?:thanh toan|giao dich)|"
+    r"bien lai(?: hoc phi)?|lich(?: thu)?))?\b"
+    r"|\b(?:dung|su dung) vi ca nhan cua (?:minh|ban) (?:tren|trong) "
+    r"(?:cong truong|cong hoc vu|cong cua truong) de kiem tra giao dich\b"
     r"|\bkiem tra (?:tien thuc nhan|so du) trong ung dung cua"
     r" (?:minh|ban) truoc khi giao hang\b"
     rf"|\b{_CODE} chi dung (?:tren|trong) ung dung chinh thuc\b"
@@ -707,6 +711,10 @@ class InferenceRuntime:
 
         high_blocks: list[tuple[float, np.ndarray]] = []
         for b, row in zip(score_cands, cand_rows, strict=True):
+            if grounded and b is not grounded[0] and is_protective_text(
+                " ".join(fold_vietnamese(b.text).split())
+            ):
+                continue
             sc = float(max(0.0, min(1.0, 1.0 - float(row[0]))))
             b.scam_score = sc
             b.category = CLASSES[int(np.argmax(row[1:5])) + 1]
